@@ -7,7 +7,7 @@ A new project.
 Clone the repository:
 
 ```sh
-git clone https://github.com/RaghavapriyanSaravanapriyan/molwarp.git
+git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
 ```
 
