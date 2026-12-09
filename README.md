@@ -27,8 +27,13 @@
   - **Stage 2 Failure-Mode Diagnosis (`experiments/schemas.py`, `experiments/diagnose_failures.py`, `experiments/plot_results.py`):** Unified 20-column `preds_*.parquet` schema, confound-controlled partial correlations + residualized OLS $R^2$ + bootstrap 95% CIs (controlling for `seq_len`, `fertility`, `n_heavy_atoms`, `xgboost_abs_error`), topology/ring-span/QM9-intensive-vs-extensive/PE×mask/causal-isolation tables, `worst_failure_cases.{json,md}`, Stage 3 handoff matrix (`stage3_autoresearch_input.parquet`), and diagnostic figures `fig5`–`fig8`.
   - **RTX 4050 (6 GB VRAM) Bulletproof GPU Suite (`experiments/train_baselines.py`, `experiments/preflight_check.py`, `scripts/run_stage1_2_gpu.{sh,ps1}`, `docs/FRIEND_GPU_RUNBOOK.md`):** `bf16`/`fp16` AMP, gradient accumulation + `--effective-batch-size`, `MOLWARP_MICRO_BATCH` OOM override, >0.5% truncation fail-loud guard, `--require-real-data`, train-only QM9 z-score scaling, `DONE.json` + `preds_*.parquet` idempotent resume, and phased `--mode smoke | causal_priority | full_baselines` runners with `.tar.gz`/`.zip` result bundling.
 
+- [x] **PR #3 Merged — RTX 4050 Stage 2 `causal_priority` Results (`b43768c`):**
+  - 32 real `10m` Transformer arms (`qm9_c7h10o2` + `qm9_scaffold` × `canonical`/`rcm`/`randomized`/`adversarial` × `rope`/`nope` × `causal`/`mlm`, `~5.0e12` iso-FLOPs, `0.39%` spread, `0%` truncation, `peak_vram_mb <= 280.9 MB`, `data_is_synthetic=False`) + 3 `qm9_c7h10o2` XGBoost seeds (`844,718` prediction rows across `13,000` unique molecules).
+  - Regenerated Stage 2 diagnostic artifacts (`experiments/results/stage2/*`, `stage3_autoresearch_input.parquet`) and figures (`fig2`, `fig5`–`fig8`).
+  - Hardened `experiments/download_datasets.py` (`ndownloader.figshare.com` mirror + `MakeScaffoldGeneric` fallback).
+
 ### In Progress
-- **Stage 2 GPU Execution (RTX 4050 6 GB):** Ready for teammate to run `scripts/run_stage1_2_gpu.{ps1,sh}` (`--mode smoke` -> `--mode causal_priority` -> `--mode full_baselines`) and send back bundled `results/stage2/` artifacts to unlock Stage 3 Metric Autoresearch ($\mathcal{W}$).
+- **Stage 2 Diagnosis Polish → Stage 3 Metric Autoresearch ($\mathcal{W}$):** Ready for quick CPU cleanup (strip 16 `*smoke__*` files from `experiments/results/`, fix XGBoost `excess_transformer_error` join & per-target z-standardized partial correlations in `diagnose_failures.py`), then launch Stage 3 Metric Autoresearch ($\mathcal{W}$).
 
 ### Research Roadmap (Locked 5-Stage Scientific Flow)
 1. **Stage 1 — Standard Real Molecular Datasets:** Download and split standard high-signal benchmarks (QM9 stratified into intensive 3D electronic targets + 6,095 C₇H₁₀O₂ isomers, plus ZINC250k / GEOM-Drugs / Macrocycles) with zero-leakage Bemis-Murcko / Butina splits.
