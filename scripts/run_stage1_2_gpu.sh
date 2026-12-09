@@ -13,8 +13,8 @@
 #
 # Environment overrides:
 #   DEVICE, PRESET, BATCH_SIZE (alias MOLWARP_MICRO_BATCH), EFFECTIVE_BATCH_SIZE,
-#   MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC, DATA_DIR, OUT_DIR, FIGURES_DIR, FORCE,
-#   OFFLINE, AMP, SEED, SKIP_DATA_CHECK
+#   MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC, N_BOOTSTRAP, DATA_DIR, OUT_DIR, FIGURES_DIR,
+#   STAGE2_DIR, FORCE, OFFLINE, AMP, SEED, SKIP_DATA_CHECK
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,16 +54,30 @@ else
 fi
 EFFECTIVE_BATCH_SIZE="${EFFECTIVE_BATCH_SIZE:-}"
 MAX_SEQ_LEN="${MAX_SEQ_LEN:-192}"
-ISO_FLOPS="${ISO_FLOPS:-5e12}"
-BUDGET_SEC="${BUDGET_SEC:-180}"
+# ``ISO_FLOPS``/``BUDGET_SEC``/``N_BOOTSTRAP`` defaults are mode-aware: the
+# smoke run must finish in <3 min on an RTX 4050 while still exercising every
+# downstream diagnostic path.
+ISO_FLOPS="${ISO_FLOPS:-}"
+BUDGET_SEC="${BUDGET_SEC:-}"
+N_BOOTSTRAP="${N_BOOTSTRAP:-}"
 AMP="${AMP:-auto}"
 SEED="${SEED:-0}"
 DATA_DIR="${DATA_DIR:-$ROOT/data}"
 OUT_DIR="${OUT_DIR:-$ROOT/experiments/results}"
 FIGURES_DIR="${FIGURES_DIR:-$ROOT/experiments/figures}"
+STAGE2_DIR="${STAGE2_DIR:-$OUT_DIR/stage2}"
 FORCE="${FORCE:-0}"
 OFFLINE="${OFFLINE:-0}"
 SKIP_DATA_CHECK="${SKIP_DATA_CHECK:-0}"
+if [[ "$MODE" == "smoke" ]]; then
+  ISO_FLOPS="${ISO_FLOPS:-2e10}"
+  BUDGET_SEC="${BUDGET_SEC:-45}"
+  N_BOOTSTRAP="${N_BOOTSTRAP:-200}"
+else
+  ISO_FLOPS="${ISO_FLOPS:-5e12}"
+  BUDGET_SEC="${BUDGET_SEC:-180}"
+  N_BOOTSTRAP="${N_BOOTSTRAP:-1000}"
+fi
 LOG_DIR="$OUT_DIR/logs"
 STAMP="$(date +%Y%m%d_%H%M%S)"
 
@@ -71,12 +85,12 @@ STAMP="$(date +%Y%m%d_%H%M%S)"
 DATA_PATH="${DATA_PATH:-}"
 VAL_PATH="${VAL_PATH:-}"
 
-mkdir -p "$OUT_DIR" "$LOG_DIR" "$FIGURES_DIR"
+mkdir -p "$OUT_DIR" "$LOG_DIR" "$FIGURES_DIR" "$STAGE2_DIR"
 
 echo "=== molwarp Stage 1-2 GPU suite ==="
 echo "mode=$MODE device=$DEVICE preset=$PRESET batch=$BATCH_SIZE max_seq_len=$MAX_SEQ_LEN"
-echo "effective_batch=${EFFECTIVE_BATCH_SIZE:-auto} amp=$AMP iso_flops=$ISO_FLOPS budget=${BUDGET_SEC}s"
-echo "data_dir=$DATA_DIR out=$OUT_DIR force=$FORCE offline=$OFFLINE"
+echo "effective_batch=${EFFECTIVE_BATCH_SIZE:-auto} amp=$AMP iso_flops=$ISO_FLOPS budget=${BUDGET_SEC}s n_bootstrap=$N_BOOTSTRAP"
+echo "data_dir=$DATA_DIR out=$OUT_DIR stage2=$STAGE2_DIR force=$FORCE offline=$OFFLINE"
 
 FAILURES=0
 
@@ -145,38 +159,52 @@ run_arm() { # run_arm <run_name> <dataset> [train_baselines args...]
 }
 
 postprocess() {
+  if [[ -f "$ROOT/experiments/aggregate_results.py" ]]; then
+    run_py "aggregate_results" "$ROOT/experiments/aggregate_results.py" \
+      --results-dir "$OUT_DIR" || true
+  else
+    echo "[skip] experiments/aggregate_results.py not present"
+  fi
   if [[ -f "$ROOT/experiments/diagnose_failures.py" ]]; then
-    run_py "diagnose_failures" "$ROOT/experiments/diagnose_failures.py" --results-dir "$OUT_DIR" || true
+    run_py "diagnose_failures" "$ROOT/experiments/diagnose_failures.py" \
+      --results-dir "$OUT_DIR" --out-dir "$STAGE2_DIR" --n-bootstrap "$N_BOOTSTRAP" || true
   else
     echo "[skip] experiments/diagnose_failures.py not present"
   fi
   if [[ -f "$ROOT/experiments/plot_results.py" ]]; then
     run_py "plot_results" "$ROOT/experiments/plot_results.py" \
-      --results-dir "$OUT_DIR" --figures-dir "$FIGURES_DIR" || true
+      --results-dir "$OUT_DIR" --figures-dir "$FIGURES_DIR" --stage2-dir "$STAGE2_DIR" || true
   else
     echo "[skip] experiments/plot_results.py not present"
   fi
 }
 
 bundle() {
-  local stage2="$ROOT/results"
-  mkdir -p "$stage2"
-  local archive="$stage2/stage2_bundle_${STAMP}.tar.gz"
-  tar -czf "$archive" -C "$ROOT" experiments/results experiments/figures 2>/dev/null || \
-    tar -czf "$archive" -C "$OUT_DIR" .
+  local stage2_root="$ROOT/results"
+  mkdir -p "$stage2_root"
+  local archive="$stage2_root/stage2_bundle_${STAMP}.tar.gz"
+  tar -czf "$archive" \
+    -C "$(dirname "$OUT_DIR")" "$(basename "$OUT_DIR")" \
+    -C "$(dirname "$STAGE2_DIR")" "$(basename "$STAGE2_DIR")" \
+    -C "$(dirname "$FIGURES_DIR")" "$(basename "$FIGURES_DIR")" 2>/dev/null || \
+    tar -czf "$archive" -C "$OUT_DIR" . 2>/dev/null || true
   echo "[bundle] $archive"
 }
 
 run_smoke() {
   prepare_datasets
   preflight
-  run_arm "smoke__qm9_c7h10o2__regression__canonical__rope__causal__${PRESET}" "qm9_c7h10o2" \
+  run_arm "smoke__qm9_c7h10o2__qm9_intensive__canonical__rope__causal__${PRESET}" "qm9_c7h10o2" \
     --task qm9_intensive --tokenizer canonical --pos-encoding rope --arch causal \
     --targets gap,mu,r2,u0
-  run_arm "smoke__qm9_scaffold__lm__rcm__rope__causal__${PRESET}" "qm9_scaffold" \
-    --task causal_lm --tokenizer rcm --pos-encoding rope --arch causal
-  run_arm "smoke__zinc250k__xgb__${PRESET}" "zinc250k" \
-    --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal
+  run_arm "smoke__qm9_c7h10o2__qm9_intensive__rcm__nope__mlm__${PRESET}" "qm9_c7h10o2" \
+    --task qm9_intensive --tokenizer rcm --pos-encoding nope --arch mlm \
+    --targets gap,mu,r2,u0
+  run_arm "smoke__qm9_c7h10o2__classical_xgb__${PRESET}" "qm9_c7h10o2" \
+    --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal \
+    --targets gap,mu,r2,u0
+  run_arm "smoke__zinc250k__causal_lm__canonical__rope__causal__${PRESET}" "zinc250k" \
+    --task causal_lm --tokenizer canonical --pos-encoding rope --arch causal
   postprocess
 }
 
@@ -200,6 +228,7 @@ run_causal_priority() {
     run_arm_force "qm9_c7h10o2__classical_xgb__s${xseed}" qm9_c7h10o2 "$xseed" || true
   done
   postprocess
+  bundle
 }
 
 run_arm_force() { # XGBoost floor across seeds (seed differs from the global --seed)

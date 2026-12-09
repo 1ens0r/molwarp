@@ -532,6 +532,33 @@ def _split_candidates(base: Path, stem: str) -> list[Path]:
     return [base / f"{stem}{suffix}" for suffix in SPLIT_SUFFIXES]
 
 
+#: Dataset names whose split files live inside the shared ``processed/qm9``
+#: directory under non-default split stems.  ``download_datasets.py`` writes the
+#: Bemis-Murcko scaffold split as ``qm9/{train,val}.parquet`` but the stratified
+#: random split as ``qm9/{train_standard,val_standard}.parquet``.
+QM9_VARIANT_SPLITS: dict[str, tuple[str, str]] = {
+    "qm9": ("train", "val"),
+    "qm9_scaffold": ("train", "val"),
+    "qm9_standard": ("train_standard", "val_standard"),
+}
+
+
+def _dataset_split_layout(data_root: Path, dataset: str) -> tuple[Path, str, str]:
+    """Return ``(base_dir, train_stem, val_stem)`` for ``dataset``.
+
+    ``qm9_scaffold`` resolves to ``<data>/processed/qm9/{train,val}.parquet`` and
+    ``qm9_standard`` to ``<data>/processed/qm9/{train_standard,val_standard}.parquet``;
+    every other dataset uses ``<data>/processed/<dataset>/{train,val}.*``.
+    """
+    if dataset in QM9_VARIANT_SPLITS:
+        train_stem, val_stem = QM9_VARIANT_SPLITS[dataset]
+        base = data_root / "processed" / "qm9"
+        if not base.exists():
+            base = data_root / "qm9"
+        return base, train_stem, val_stem
+    return data_root / "processed" / dataset, "train", "val"
+
+
 def _locate_data_path(task: str, dataset_name: str = "auto") -> Path | None:
     env = os.environ.get("MOLWARP_DATA_PATH") or os.environ.get("MOLWARP_QM9_PATH")
     data_root = Path(os.environ.get("MOLWARP_DATA_DIR") or os.environ.get("DATA_DIR") or (REPO_ROOT / "data"))
@@ -539,6 +566,8 @@ def _locate_data_path(task: str, dataset_name: str = "auto") -> Path | None:
     if env:
         candidates.append(Path(env))
     if dataset_name and dataset_name not in ("auto", "AUTO"):
+        base, train_stem, _val_stem = _dataset_split_layout(data_root, dataset_name)
+        candidates += _split_candidates(base, train_stem)
         candidates += _split_candidates(data_root / "processed" / dataset_name, "train")
         candidates += _split_candidates(data_root / dataset_name, "train")
     if task in TASK_TARGETS:
@@ -1429,13 +1458,16 @@ def _resolve_input_paths(args) -> tuple[Path | None, Path | None, str]:
         or (REPO_ROOT / "data")
     )
     if dataset not in ("auto", "AUTO"):
-        base = data_root / "processed" / dataset
+        base, train_stem, val_stem = _dataset_split_layout(data_root, dataset)
+        if not base.exists():
+            base = data_root / "processed" / dataset
+            train_stem, val_stem = "train", "val"
         if not base.exists():
             base = data_root / dataset
         if data_path is None:
-            data_path = _find_split_in_dir(base, "train")
+            data_path = _find_split_in_dir(base, train_stem)
         if val_path is None:
-            val_path = _find_split_in_dir(base, "val")
+            val_path = _find_split_in_dir(base, val_stem)
     if dataset in ("auto", "AUTO"):
         if data_path is not None:
             dataset = Path(data_path).parent.name or "auto"
