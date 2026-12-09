@@ -1,0 +1,7 @@
+row,pos_encoding,arch,tokenizer,preset,num_probed_molecules,val_metric,total_flops,tokens_processed,num_steps,stop_reason,peak_vram_mb
+RoPE + causal,rope,causal,canonical,10m,66,3.6123672194759373,4998055787520.0,83023.0,226.0,iso_flops,432.13427734375
+ALiBi + causal,alibi,causal,canonical,10m,66,3.2188185488920023,4998055787520.0,83023.0,226.0,iso_flops,513.21142578125
+NoPE + causal,nope,causal,canonical,10m,66,3.627013083426046,4998055787520.0,83023.0,226.0,iso_flops,515.97509765625
+RoPE + bidirectional,rope,mlm,canonical,10m,66,0.6124897521785294,4998055787520.0,83023.0,226.0,iso_flops,526.02587890625
+ALiBi + bidirectional,alibi,mlm,canonical,10m,66,0.7687238789399399,4998055787520.0,83023.0,226.0,iso_flops,533.18115234375
+NoPE + bidirectional,nope,mlm,canonical,10m,66,0.8542702521799755,4998055787520.0,83023.0,226.0,iso_flops,531.79736328125

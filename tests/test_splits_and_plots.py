@@ -33,6 +33,7 @@ if str(EXPERIMENTS_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENTS_DIR))
 
 import plot_results  # noqa: E402
+import aggregate_results  # noqa: E402
 import prepare_splits  # noqa: E402
 
 METRIC_KEYS = [
@@ -348,6 +349,92 @@ def test_plots_generate_only_available_figures(tmp_path: Path) -> None:
 
     generated = plot_results.generate_all_plots(results_dir, figures_dir, dpi=80)
     assert set(generated) == {"fig1_distortion_vs_tokenizer"}
+
+
+def _write_run_json(results_dir: Path, name: str, **overrides) -> None:
+    results_dir.mkdir(parents=True, exist_ok=True)
+    config = {
+        "task": "causal_lm",
+        "tokenizer": "canonical",
+        "pos_encoding": "rope",
+        "arch": "causal",
+        "preset": "10m",
+        "freeze_encoder": False,
+    }
+    config.update(overrides.pop("config", {}))
+    payload = {
+        "task": config["task"],
+        "val_metric": 3.0,
+        "val_bp_atom": 3.0,
+        "total_flops": 5e12,
+        "tokens_processed": 4e5,
+        "param_count": 1e7,
+        "num_steps": 200.0,
+        "mean_seq_len": 20.0,
+        "peak_vram_mb": 430.0,
+        "stop_reason": "iso_flops",
+        "device": "cuda",
+        "data_is_synthetic": False,
+        "config": config,
+    }
+    payload.update(overrides)
+    (results_dir / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_aggregate_results_builds_figure_inputs(tmp_path: Path) -> None:
+    """Phase 1 ordering controls only, so fig2 is never fed a mixed matrix."""
+    results_dir = tmp_path / "results"
+    _write_run_json(results_dir, "causal_lm__canonical__rope__causal__10m", val_metric=3.5)
+    _write_run_json(
+        results_dir,
+        "causal_lm__rcm__rope__causal__10m",
+        val_metric=4.0,
+        config={"tokenizer": "rcm"},
+    )
+    # Must be excluded from the ordering-control table: different mask / PE.
+    _write_run_json(
+        results_dir,
+        "causal_lm__canonical__rope__mlm__10m",
+        val_metric=0.7,
+        config={"arch": "mlm"},
+    )
+    _write_run_json(
+        results_dir,
+        "causal_lm__canonical__alibi__causal__10m",
+        val_metric=3.3,
+        config={"pos_encoding": "alibi"},
+    )
+    # Must be excluded: frozen random-encoder control.
+    _write_run_json(
+        results_dir,
+        "causal_lm__canonical__rope__causal__10m__frozen",
+        val_metric=5.0,
+        config={"freeze_encoder": True},
+    )
+    # Non-run artifacts must be ignored rather than parsed as runs.
+    (results_dir / "cpu_distortion_baselines.json").write_text("{}", encoding="utf-8")
+
+    written = aggregate_results.aggregate(results_dir)
+
+    assert set(written) == {"suite_summary", "causal_isolation", "pe_mask_ablation"}
+
+    ordering = pd.read_csv(written["causal_isolation"])
+    assert list(ordering["variant"]) == ["rcm", "canonical"] or list(ordering["variant"]) == [
+        "canonical",
+        "rcm",
+    ]
+    assert set(ordering["variant"]) == {"canonical", "rcm"}
+    assert (ordering["arch"] == "causal").all()
+    assert (ordering["pos_encoding"] == "rope").all()
+    assert (ordering["stop_reason"] == "iso_flops").all()
+
+    summary = pd.read_csv(written["suite_summary"])
+    assert len(summary) == 5
+
+    # The aggregated table must actually drive fig2.
+    figures_dir = tmp_path / "figures"
+    out = plot_results.plot_fig2(results_dir, figures_dir, dpi=80)
+    assert out is not None and Path(out).exists() and Path(out).stat().st_size > 0
 
 
 def test_plots_gracefully_skip_empty_results(tmp_path: Path) -> None:

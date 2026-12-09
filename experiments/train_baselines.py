@@ -652,7 +652,30 @@ def _evaluate_lm(model, examples, codec: TokenCodec, task: str, batch_size: int,
     return bp_atom, total_nll
 
 
-def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, device) -> dict[str, Any]:
+def _batch_flops(accountant: FLOPsAccountant, batch_size: int, seq_len: int, attention_mask) -> float:
+    """Exact FLOPs that ``accountant.record_step`` will add for this batch.
+
+    Mirrors :meth:`FLOPsAccountant.record_step` exactly (including attention-mask
+    padding exclusion) so a hard ``--iso-flops`` cap can be enforced *before*
+    spending compute on a step that would overshoot the budget.
+    """
+    probe = FLOPsAccountant(
+        param_count=accountant.param_count,
+        n_layers=accountant.n_layers,
+        d_model=accountant.d_model,
+    )
+    probe.record_step(batch_size, seq_len, attention_mask)
+    return probe.total_flops
+
+
+def train_language_model(
+    args,
+    codec: TokenCodec,
+    train_smiles,
+    val_smiles,
+    device,
+    capture_model: bool = False,
+):
     import torch
 
     task = "causal_lm" if args.arch == "causal" else "mlm"
@@ -670,6 +693,7 @@ def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, devi
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
+    stop_reason = "max_steps"
     model.train()
     while step < max_steps and time.time() < deadline:
         epoch += 1
@@ -698,6 +722,19 @@ def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, devi
                 labels = labels.to(device)
                 logits = model(inp, attention_mask=attention)
 
+            # Hard iso-FLOPs cap: refuse to start a step whose exact FLOPs would
+            # exceed the budget, so every arm stops at genuinely matched compute.
+            if (
+                args.iso_flops
+                and args.iso_flops > 0
+                and accountant.num_steps > 0
+                and accountant.total_flops
+                + _batch_flops(accountant, inp.shape[0], inp.shape[1], attention)
+                > args.iso_flops
+            ):
+                stop_reason = "iso_flops"
+                break
+
             loss = model.lm_loss(logits, labels)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -706,10 +743,16 @@ def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, devi
 
             accountant.record_step(inp.shape[0], inp.shape[1], attention)
             step += 1
-            if step >= max_steps or time.time() >= deadline:
+            if step >= max_steps:
+                stop_reason = "max_steps"
                 break
-            if args.iso_flops and args.iso_flops > 0 and accountant.total_flops >= args.iso_flops:
+            if time.time() >= deadline:
+                stop_reason = "wall_clock"
                 break
+        else:
+            # Batch loop finished an epoch without stopping; keep training.
+            continue
+        break
 
     bp_atom, val_nll = _evaluate_lm(model, val_examples, codec, task, args.batch_size, device, args.seed)
     metrics = accountant.ledger(
@@ -725,6 +768,9 @@ def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, devi
         num_val=int(len(val_examples)),
     )
     metrics["param_count"] = float(model.param_count)
+    metrics["stop_reason"] = stop_reason
+    if capture_model:
+        return metrics, model
     return metrics
 
 
@@ -755,6 +801,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
+    stop_reason = "max_steps"
     model.train()
     while step < max_steps and time.time() < deadline:
         epoch += 1
@@ -764,6 +811,19 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
             input_ids = input_ids.to(device)
             attention = attention.to(device)
             targets = y_train_t[batch_idx].to(device)
+
+            # Hard iso-FLOPs cap, enforced before the step is paid for.
+            if (
+                args.iso_flops
+                and args.iso_flops > 0
+                and accountant.num_steps > 0
+                and accountant.total_flops
+                + _batch_flops(accountant, input_ids.shape[0], input_ids.shape[1], attention)
+                > args.iso_flops
+            ):
+                stop_reason = "iso_flops"
+                break
+
             pred = model(input_ids, attention_mask=attention)
             loss = torch.nn.functional.mse_loss(pred, targets)
             optimizer.zero_grad(set_to_none=True)
@@ -772,10 +832,15 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
             optimizer.step()
             accountant.record_step(input_ids.shape[0], input_ids.shape[1], attention)
             step += 1
-            if step >= max_steps or time.time() >= deadline:
+            if step >= max_steps:
+                stop_reason = "max_steps"
                 break
-            if args.iso_flops and args.iso_flops > 0 and accountant.total_flops >= args.iso_flops:
+            if time.time() >= deadline:
+                stop_reason = "wall_clock"
                 break
+        else:
+            continue
+        break
 
     model.eval()
     preds = []
@@ -804,6 +869,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
         num_val=int(len(val_examples)),
     )
     metrics["param_count"] = float(model.param_count)
+    metrics["stop_reason"] = stop_reason
     return metrics
 
 

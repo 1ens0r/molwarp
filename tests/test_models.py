@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import torch
+import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
@@ -283,3 +284,118 @@ def test_direct_train_val_loading_zero_leakage(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         tb.load_train_val("causal_lm", train_path, tmp_path / "missing.jsonl")
+
+
+def test_bin_index_maps_distances_to_bins() -> None:
+    import mechanistic_probe as mp
+
+    idx = mp.bin_index(np.array([[1, 2], [4, 9]], dtype=float))
+    # 1->0, 2->1, 4->3, anything >=5 clipped into the last bin.
+    assert idx.tolist() == [[0, 1], [3, 4]]
+
+
+def test_attention_mass_by_distance_is_row_normalized() -> None:
+    import mechanistic_probe as mp
+
+    attn = np.array(
+        [
+            [0.1, 0.6, 0.3],
+            [0.5, 0.1, 0.4],
+            [0.2, 0.3, 0.5],
+        ]
+    )
+    dist = np.array(
+        [
+            [0.0, 1.0, 3.0],
+            [1.0, 0.0, 5.0],
+            [3.0, 5.0, 0.0],
+        ]
+    )
+    shares = mp.attention_mass_by_distance(attn, dist)
+    # Self-attention is excluded and each row is renormalized over its valid
+    # targets; the aggregate is the mean row distribution over 5 bins.
+    assert shares.sum() == pytest.approx(1.0)
+    assert shares[0] == pytest.approx(1.2222 / 3.0, abs=1e-4)
+    assert shares[1] == pytest.approx(0.0, abs=1e-12)
+    assert shares[2] == pytest.approx(0.7333 / 3.0, abs=1e-4)
+    assert shares[3] == pytest.approx(0.0, abs=1e-12)
+    assert shares[4] == pytest.approx(1.0444 / 3.0, abs=1e-4)
+
+
+def test_attention_mass_ignores_unmapped_tokens() -> None:
+    import mechanistic_probe as mp
+
+    attn = np.array([[0.2, 0.5, 0.3], [0.4, 0.3, 0.3], [0.1, 0.1, 0.8]])
+    dist = np.array(
+        [
+            [0.0, np.nan, 2.0],  # column 1 is a structural glyph, not an atom
+            [np.nan, 0.0, 2.0],
+            [2.0, np.nan, 0.0],
+        ]
+    )
+    shares = mp.attention_mass_by_distance(attn, dist)
+    assert np.isfinite(shares).all()
+    assert shares.sum() == pytest.approx(1.0)
+    assert shares[0] == pytest.approx(0.0, abs=1e-12)  # no distance-1 targets
+    assert shares[1] == pytest.approx(1.0, abs=1e-6)   # everything else is d=2
+
+
+def test_token_graph_distances_match_smiles_chain() -> None:
+    pytest.importorskip("rdkit")
+    import mechanistic_probe as mp
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles("CCO")
+    tokens = ["C", "C", "O"]
+    dist = mp.token_graph_distances(mol, tokens)
+    expected = np.array([[0.0, 1.0, 2.0], [1.0, 0.0, 1.0], [2.0, 1.0, 0.0]])
+    assert np.allclose(dist, expected)
+
+
+def test_batch_flops_matches_accountant() -> None:
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    mask = torch.tensor([[1, 1, 1, 0], [1, 1, 1, 1]])
+    acc = FLOPsAccountant(param_count=1234, n_layers=3, d_model=16)
+    probe = tb._batch_flops(acc, 2, 4, mask)
+    acc.record_step(2, 4, mask)
+    assert probe == pytest.approx(acc.total_flops)
+
+
+@pytest.mark.parametrize("arch", ["causal", "mlm"])
+def test_iso_flops_cap_is_hard(tmp_path: Path, arch: str) -> None:
+    """The --iso-flops budget must stop training, not just one batch.
+
+    Regression: the cap used to break only the inner batch loop, so the outer
+    epoch loop restarted and total_flops ran ~5x past the configured budget.
+    """
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    cap = 3e8
+    out_dir = tmp_path / "results"
+    rc = tb.main(
+        [
+            "--task", "causal_lm",
+            "--tokenizer", "canonical",
+            "--pos-encoding", "rope",
+            "--arch", arch,
+            "--device", "cpu",
+            "--preset", "tiny",
+            "--budget-sec", "120",
+            "--max-seq-len", "64",
+            "--batch-size", "8",
+            "--iso-flops", str(cap),
+            "--output-dir", str(out_dir),
+        ]
+    )
+    assert rc == 0
+
+    (path,) = sorted(out_dir.glob("causal_lm__*.json"))
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    assert metrics["stop_reason"] == "iso_flops"
+    assert metrics["num_steps"] > 0
+    # Never start a step that would overshoot the cap.
+    assert metrics["total_flops"] <= cap
+

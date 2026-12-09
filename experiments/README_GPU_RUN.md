@@ -105,6 +105,7 @@ Both scripts are mirrors of each other and share the same defaults:
 | Variable | Default | Why |
 | --- | --- | --- |
 | `OUT_DIR` | `<repo>/experiments/results` | Where JSON metrics + figures go. |
+| `FIGURES_DIR` | `<repo>/experiments/figures` | Where rendered plots go; set it for scratch runs so they cannot overwrite the committed figures. |
 | `DATA_PATH` / `VAL_PATH` | `autoresearch/splits/track_b_{train,val}.jsonl` | Frozen, leakage-free splits. |
 | `DEVICE` | `cuda` | RTX 4050 (use `cpu` to fall back). |
 | `PRESET` | `10m` | ~10M-param Transformer; fits 6 GB. |
@@ -125,7 +126,17 @@ The suite runs, in order:
 3. **Classical control** — ECFP4 + RDKit 2D descriptors + XGBoost.
 4. **Random-encoder control** — `--freeze-encoder` (frozen embedding + blocks,
    trainable LM head only).
-5. `experiments/plot_results.py --results-dir $OUT_DIR` — regenerate figures.
+5. **Mechanistic probe (Fig 3)** — `mechanistic_probe.py` retrains each PE × mask
+   arm at the same budget and measures the share of attention mass on atom-tokens
+   at graph distance 1, 2, 3, 4, ≥5. Disable with `RUN_MECHANISTIC_PROBE=0`.
+6. `experiments/aggregate_results.py --results-dir $OUT_DIR` — folds the per-arm
+   JSONs into `causal_isolation.csv`, `pe_mask_ablation.csv`, `suite_summary.csv`.
+7. `experiments/plot_results.py --results-dir $OUT_DIR` — regenerate figures.
+
+Every run reports `stop_reason` (`iso_flops`, `max_steps`, or `wall_clock`). The
+`--iso-flops` budget is a hard cap: no step is started if it would push
+`total_flops` past the budget, so matched arms really are matched (expect
+`total_flops` slightly *under* `ISO_FLOPS`, never over).
 
 Override anything from the environment, e.g. a longer run:
 
@@ -144,7 +155,11 @@ Logs are written to `$OUT_DIR/logs/<run_name>.log`; metrics to
 
 | Output | What it contains |
 | --- | --- |
-| `experiments/results/<task>__<tokenizer>__<pe>__<arch>__<preset>.json` | Exact tokens, params, seq-length stats, FLOPs, peak VRAM, `val_metric`, `data_is_synthetic`. |
+| `experiments/results/<task>__<tokenizer>__<pe>__<arch>__<preset>.json` | Exact tokens, params, seq-length stats, FLOPs, peak VRAM, `val_metric`, `stop_reason`, `data_is_synthetic`. |
+| `experiments/results/suite_summary.csv` | Every run in one table (provenance / audit). |
+| `experiments/results/causal_isolation.csv` | Phase 1 ordering controls feeding `fig2`. |
+| `experiments/results/pe_mask_ablation.csv` | Phase 2 PE × mask matrix feeding `fig3`. |
+| `experiments/results/mechanistic_pe_mask.{json,csv}` | Attention mass share per graph-distance bin (the actual Fig 3 input). |
 | `experiments/results/...__frozen.json` | Random-encoder control. |
 | `experiments/results/classical_xgb.json` | ECFP4 + descriptors + XGBoost metrics. |
 | `experiments/figures/fig1_distortion_vs_tokenizer.png` | Distortion metrics per tokenizer (needs the CPU distortion table). |
@@ -183,7 +198,9 @@ uv run --no-sync python experiments/train_baselines.py \
   `MAX_SEQ_LEN` (e.g. `128`), or use a smaller `PRESET` (`tiny`).
 - **`uv run` not found / wrong Python** — run `uv sync` first, or set
   `PYTHON=/path/to/python` (Linux) / `$env:PYTHON="C:\path\python.exe"`
-  (Windows) and re-run.
+  (Windows) and re-run. A `PYTHON` value that is not an executable (e.g. a stale
+  IDE path) is ignored with a warning and the suite falls back to
+  `uv run --no-sync python`.
 - **`molwarp.baselines` import error** — the tokenizer package is missing; run
   `uv sync` from the repo root.
 - **`Validation split not found`** — confirm
