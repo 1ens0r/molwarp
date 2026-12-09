@@ -146,25 +146,16 @@ class GlyphTokenizer:
 
 
 def _load_external_tokenizer(name: str):
-    """Best-effort loader for tokenizers implemented by sibling workers."""
-    name = str(name).lower()
-    try:
-        import molwarp.baselines as baselines  # type: ignore
+    """Best-effort loader for tokenizers implemented by sibling workers.
 
-        mapping = {
-            "canonical_smiles": "CanonicalSmilesTokenizer",
-            "canonical": "CanonicalSmilesTokenizer",
-            "smiles": "CanonicalSmilesTokenizer",
-            "rcm": "RcmSmilesTokenizer",
-            "spectral": "SpectralSmilesTokenizer",
-            "bfs": "BfsSmilesTokenizer",
-            "adversarial": "AdversarialSmilesTokenizer",
-        }
-        cls_name = mapping.get(name)
-        if cls_name and hasattr(baselines, cls_name):
-            return getattr(baselines, cls_name)()
-    except Exception:
-        pass
+    Resolves every supported fixed-vocab and external baseline name through
+    :func:`molwarp.baselines.get_tokenizer` (``canonical``/``canonical_smiles``,
+    ``rcm``, ``spectral``, ``bfs``, ``randomized``, ``adversarial``,
+    ``smirk_gpe``, ``selfies``, ``atom_in_smiles``, ...).  Returns ``None`` only
+    when the name is unknown or the baseline package is unavailable, in which
+    case :class:`TokenCodec` falls back to the glyph tokenizer.
+    """
+    name = str(name).strip().lower()
     if name in ("candidate", "candidate_tokenizer"):
         try:
             from molwarp.candidate_tokenizer import CandidateTokenizer  # type: ignore
@@ -172,7 +163,14 @@ def _load_external_tokenizer(name: str):
             return CandidateTokenizer()
         except Exception:
             return None
-    return None
+    try:
+        from molwarp.baselines import get_tokenizer  # type: ignore
+    except Exception:
+        return None
+    try:
+        return get_tokenizer(name)
+    except Exception:
+        return None
 
 
 class TokenCodec:
@@ -394,6 +392,57 @@ def load_raw_data(task: str, data_path: Path | None = None) -> tuple[list[str], 
     if needs_targets:
         return smiles, [_pseudo_qm9_targets(s) for s in smiles], True
     return smiles, None, True
+
+
+def _resolve_val_path(data_path: Path | None, val_path: Path | None) -> Path | None:
+    """Resolve the validation file.
+
+    Precedence: an explicit ``--val-path`` wins; otherwise, when the training
+    file is the frozen ``track_b_train.jsonl`` split, its sibling
+    ``track_b_val.jsonl`` is used automatically.
+    """
+    if val_path is not None:
+        return Path(val_path)
+    if data_path is not None:
+        data_path = Path(data_path)
+        if data_path.name == "track_b_train.jsonl":
+            sibling = data_path.with_name("track_b_val.jsonl")
+            if sibling.exists():
+                return sibling
+    return None
+
+
+def load_train_val(
+    task: str,
+    data_path: Path | None = None,
+    val_path: Path | None = None,
+    val_frac: float = 0.1,
+    seed: int = 0,
+) -> tuple[list[str], list[list[float]] | None, list[str], list[list[float]] | None, bool]:
+    """Return ``(train_smiles, train_targets, val_smiles, val_targets, is_synthetic)``.
+
+    When a separate validation file is available (explicit ``--val-path`` or the
+    frozen ``track_b_train.jsonl``/``track_b_val.jsonl`` sibling pair), train and
+    validation are loaded independently and directly with no reshuffling, which
+    guarantees zero leakage and reports ``data_is_synthetic=False`` (for tasks
+    that do not need target columns).  Otherwise a deterministic Bemis-Murcko
+    scaffold split is applied to the single dataset.
+    """
+    resolved_val = _resolve_val_path(data_path, val_path)
+    if data_path is not None and resolved_val is not None:
+        if not Path(data_path).exists():
+            raise FileNotFoundError(f"--data-path not found: {data_path}")
+        if not Path(resolved_val).exists():
+            raise FileNotFoundError(f"--val-path not found: {resolved_val}")
+        train_s, train_t, train_synth = load_raw_data(task, data_path)
+        val_s, val_t, val_synth = load_raw_data(task, resolved_val)
+        return train_s, train_t, val_s, val_t, bool(train_synth or val_synth)
+
+    smiles, targets, is_synthetic = load_raw_data(task, data_path)
+    train_s, train_t, val_s, val_t = scaffold_split(
+        smiles, targets, val_frac=val_frac, seed=seed
+    )
+    return train_s, train_t, val_s, val_t, is_synthetic
 
 
 def _canonical(smiles: str) -> str:
@@ -814,6 +863,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--smoke-test", action="store_true")
     p.add_argument("--output-dir", type=Path, default=REPO_ROOT / "experiments" / "results")
     p.add_argument("--data-path", type=Path, default=None)
+    p.add_argument("--val-path", type=Path, default=None,
+                   help="Optional frozen validation file; loaded directly when "
+                        "--data-path is also given (zero leakage).")
     p.add_argument("--preset", default="tiny")
     p.add_argument("--max-seq-len", type=int, default=256)
     p.add_argument("--batch-size", type=int, default=32)
@@ -829,7 +881,10 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_name(args) -> str:
     if args.task == "classical_xgb":
         return "classical_xgb"
-    return f"{args.task}__{args.tokenizer}__{args.pos_encoding}__{args.arch}__{args.preset}"
+    name = f"{args.task}__{args.tokenizer}__{args.pos_encoding}__{args.arch}__{args.preset}"
+    if getattr(args, "freeze_encoder", False):
+        name += "__frozen"
+    return name
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -846,17 +901,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.time()
 
-    smiles, targets_raw, is_synthetic = load_raw_data(args.task, args.data_path)
-    if args.smoke_test:
-        smiles = smiles[:16]
-        if targets_raw is not None:
-            targets_raw = targets_raw[:16]
-    train_s, train_t, val_s, val_t = scaffold_split(
-        smiles,
-        targets_raw,
+    train_s, train_t, val_s, val_t, is_synthetic = load_train_val(
+        args.task,
+        args.data_path,
+        args.val_path,
         val_frac=args.val_frac,
         seed=args.seed,
     )
+    if args.smoke_test:
+        train_s = train_s[:16]
+        if train_t is not None:
+            train_t = train_t[:16]
+        val_s = val_s[:8]
+        if val_t is not None:
+            val_t = val_t[:8]
 
     device = _resolve_device(args.device) if args.task != "classical_xgb" else None
 

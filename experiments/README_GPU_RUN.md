@@ -1,14 +1,20 @@
-# Running the `molwarp` GPU suite (for a collaborator with a GPU)
+# Running the `molwarp` GPU suite (RTX 4050 Laptop, 6 GB)
 
-This guide takes a fresh machine from `git clone` to metrics tables and
-publication figures. Everything below is copy-paste friendly.
+This guide takes a fresh Linux **or** Windows machine from `git clone` to the
+full Phase 1–2 baseline matrix, metrics tables and publication figures. The
+script defaults are tuned for an **NVIDIA RTX 4050 Laptop GPU (6 GB)**, and
+everything below is copy-paste friendly.
 
 ## Prerequisites
 
-- Python **3.10+** and [`uv`](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`).
-- An NVIDIA GPU with a recent driver (**Track B** fixed-budget model search). Track A
-  and the CPU distortion sweep run fine on CPU.
-- ~10 GB free disk for the environment + datasets.
+- Python **3.11+** and [`uv`](https://docs.astral.sh/uv/).
+  - Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+  - Windows: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+- An NVIDIA driver new enough for CUDA 12.4 (R550+ recommended). Update it from
+  the NVIDIA site or GeForce Experience before installing PyTorch.
+- ~10 GB free disk (environment + datasets + figures).
+- The frozen splits in `autoresearch/splits/` are already committed; no GPU is
+  required to regenerate them.
 
 ---
 
@@ -19,104 +25,168 @@ git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
 ```
 
-## Step 2 — Create the environment with `uv sync`
+## Step 2 — Create the environment and install the CUDA PyTorch wheel
+
+`uv sync` installs the pinned Python deps (including a CPU/default `torch`).
+Then force the **CUDA 12.4** build so the RTX 4050 is actually used:
 
 ```bash
 uv sync
+uv pip install torch --index-url https://download.pytorch.org/whl/cu124
 ```
 
-This installs `rdkit`, `numpy`, `pandas`, `matplotlib`, `torch` (CUDA build if
-available), and the rest of the pinned dependencies from `pyproject.toml`.
+The same two commands work on Windows PowerShell:
 
-> No `pyproject.toml` yet? Use the throwaway runner instead:
-> `uv run --with rdkit --with numpy --with pandas --with matplotlib python ...`
+```powershell
+uv sync
+uv pip install torch --index-url https://download.pytorch.org/whl/cu124
+```
 
-## Step 3 — Generate the frozen splits (CPU, ~10 s)
+> If `uv sync` complains about an existing environment, re-run it; the CUDA wheel
+> install always comes **after** `uv sync` so it overrides the default build.
+> After the CUDA wheel is installed, run Python/pytest with `uv run --no-sync`
+> (as the suite does) — a plain `uv run` would re-sync and could replace the CUDA
+> build with the locked default. On a CPU-only box, skip the index-url line and
+> run the suite with `DEVICE=cpu` (`$env:DEVICE="cpu"` on Windows) — it is
+> much slower.
 
-The built-in curated corpus (drug-like molecules, macrocycles, bridged/spiro
-polycycles, stereo-rich natural products) produces the splits out of the box:
+### Verify CUDA is visible (do this before running the suite)
+
+```bash
+uv run --no-sync python -c "import torch; print(torch.__version__); assert torch.cuda.is_available(), 'CUDA not available'; print(torch.cuda.get_device_name(0))"
+```
+
+Windows PowerShell equivalent:
+
+```powershell
+uv run --no-sync python -c "import torch; print(torch.__version__); assert torch.cuda.is_available(), 'CUDA not available'; print(torch.cuda.get_device_name(0))"
+```
+
+You must see `torch.cuda.is_available() == True` and the RTX 4050 device name.
+If not, see Troubleshooting.
+
+## Step 3 — Frozen splits (already committed)
+
+`autoresearch/splits/track_b_train.jsonl` and
+`autoresearch/splits/track_b_val.jsonl` ship with the repo, with zero
+`canonical_smiles` / `inchikey` / `scaffold` / `group` overlap (see
+`autoresearch/splits/split_manifest.json`). The GPU suite loads these two files
+**directly** (`--data-path` + `--val-path`) — no random re-split, no leakage.
+
+To regenerate or extend them (CPU, optional):
 
 ```bash
 uv run python experiments/prepare_splits.py
-```
-
-This writes `autoresearch/splits/track_a_val.smi`,
-`autoresearch/splits/track_b_train.jsonl`, `autoresearch/splits/track_b_val.jsonl`
-and `autoresearch/splits/split_manifest.json`, and prints the leakage audit
-(`canonical`, `inchikey`, `scaffold`, `group` overlaps must all be `0`).
-
-To scale on the GPU machine, layer in raw datasets (they are appended to the
-built-in corpus; add `--no-builtin` to use only your files):
-
-```bash
+# scale up with raw datasets, appended to the built-in corpus:
 uv run python experiments/prepare_splits.py \
     --input-smi data/extra.smi \
     --qm9-csv  data/qm9.csv \
-    --geom-sdf data/geom_drugs.sdf \
     --method scaffold --val-fraction 0.2
 ```
 
-Use `--method butina` for the complementary Butina Tanimoto cluster split
-(ECFP4, radius 2, 2048 bits, cutoff 0.4). Never point this at a held-out test file.
+Never point this at a held-out test file.
 
 ## Step 4 — Run the GPU suite
+
+**Linux:**
 
 ```bash
 bash experiments/run_gpu_suite.sh
 ```
 
-`run_gpu_suite.sh` is the one-command driver maintained alongside the model code.
-It runs, in order:
+**Windows PowerShell:**
 
-1. `experiments/run_cpu_distortion_baselines.py` — all baseline tokenizers on the
-   frozen Track A validation split (12 distortion metrics + bijection/UNK/latency).
-2. `autoresearch/eval_track_b.py --init-baseline` — the fixed-budget Track B baseline.
-3. `experiments/plot_results.py` — regenerates all figures that have data.
+```powershell
+powershell -ExecutionPolicy Bypass -File experiments\run_gpu_suite.ps1
+```
 
-If the driver script is not present in your checkout, run the stages manually:
+Both scripts are mirrors of each other and share the same defaults:
+
+| Variable | Default | Why |
+| --- | --- | --- |
+| `OUT_DIR` | `<repo>/experiments/results` | Where JSON metrics + figures go. |
+| `DATA_PATH` / `VAL_PATH` | `autoresearch/splits/track_b_{train,val}.jsonl` | Frozen, leakage-free splits. |
+| `DEVICE` | `cuda` | RTX 4050 (use `cpu` to fall back). |
+| `PRESET` | `10m` | ~10M-param Transformer; fits 6 GB. |
+| `BATCH_SIZE` | `16` | Safe for 6 GB at 192 tokens. |
+| `MAX_SEQ_LEN` | `192` | Covers the curated corpus; caps VRAM. |
+| `ISO_FLOPS` | `5e12` | Matched compute budget across arms. |
+| `BUDGET_SEC` | `180` | Per-run wall-clock cap (~3 min). |
+| `SEED` | `0` | Deterministic shuffling / masking. |
+
+The suite runs, in order:
+
+1. **Phase 1 — causal control arm** (`rope`/`causal` at matched iso-FLOPs):
+   `causal_lm` **and** `qm9_intensive` for the six fixed-vocab tokenizers
+   `canonical rcm spectral bfs randomized adversarial`, plus the external
+   baselines `smirk_gpe selfies atom_in_smiles`.
+2. **Phase 2 — mechanistic ablation** (`rope`/`alibi`/`nope` × `causal`/`mlm`
+   at matched iso-FLOPs) on `canonical` and `rcm`.
+3. **Classical control** — ECFP4 + RDKit 2D descriptors + XGBoost.
+4. **Random-encoder control** — `--freeze-encoder` (frozen embedding + blocks,
+   trainable LM head only).
+5. `experiments/plot_results.py --results-dir $OUT_DIR` — regenerate figures.
+
+Override anything from the environment, e.g. a longer run:
 
 ```bash
-uv run python experiments/run_cpu_distortion_baselines.py \
-    --val-split autoresearch/splits/track_a_val.smi
-uv run python autoresearch/eval_track_b.py --init-baseline
-uv run python experiments/plot_results.py
+BUDGET_SEC=300 ISO_FLOPS=2e13 bash experiments/run_gpu_suite.sh
 ```
+
+```powershell
+$env:BUDGET_SEC="300"; $env:ISO_FLOPS="2e13"; .\experiments\run_gpu_suite.ps1
+```
+
+Logs are written to `$OUT_DIR/logs/<run_name>.log`; metrics to
+`$OUT_DIR/<run_name>.json`.
 
 ## Step 5 — Inspect metrics and figures
 
 | Output | What it contains |
 | --- | --- |
-| `experiments/results/cpu_distortion_baselines.csv` | One row per tokenizer: 12 metrics, `bijection_rate`, `smiles_roundtrip_rate`, `unk_rate`, `ms_per_mol`, `val_metric`. |
-| `experiments/results/cpu_distortion_baselines.json` | Same table + provenance, composite weights and skipped tokenizers. |
-| `experiments/results/cpu_distortion_baselines_per_molecule.csv` | Per-molecule metrics with ring size / macrocycle flags. |
-| `experiments/figures/fig1_distortion_vs_tokenizer.png` | Distortion metrics per tokenizer. |
-| `experiments/figures/fig2_causal_isolation_isoflops.png` | Ordering controls at iso-FLOPs (needs `causal_isolation*.csv/.json`). |
-| `experiments/figures/fig3_mechanistic_pe_mask_heatmap.png` | PE/mask attention-alignment heatmap (needs `mechanistic_pe_mask*.json/.csv`). |
-| `experiments/figures/fig4_macrocycle_ring_span.png` | Ring-closure stretch vs. ring size on macrocycles. |
+| `experiments/results/<task>__<tokenizer>__<pe>__<arch>__<preset>.json` | Exact tokens, params, seq-length stats, FLOPs, peak VRAM, `val_metric`, `data_is_synthetic`. |
+| `experiments/results/...__frozen.json` | Random-encoder control. |
+| `experiments/results/classical_xgb.json` | ECFP4 + descriptors + XGBoost metrics. |
+| `experiments/figures/fig1_distortion_vs_tokenizer.png` | Distortion metrics per tokenizer (needs the CPU distortion table). |
+| `experiments/figures/fig2_causal_isolation_isoflops.png` | Ordering controls at iso-FLOPs. |
+| `experiments/figures/fig3_mechanistic_pe_mask_heatmap.png` | PE/mask attention-alignment heatmap. |
+| `experiments/figures/fig4_macrocycle_ring_span.png` | Ring-closure stretch vs. ring size. |
 
 Quick checks:
 
 ```bash
-head -n 20 experiments/results/cpu_distortion_baselines.csv
-ls -lh experiments/figures/
+ls -lh experiments/results/ experiments/figures/
+python -c "import json,glob; [print(f, json.load(open(f))['val_metric']) for f in glob.glob('experiments/results/*.json')]"
 ```
 
 `plot_results.py` skips any figure whose input artifact is not yet available, so
-you can rerun it after each GPU stage without errors.
+you can rerun it after each stage without errors.
 
 ## Sanity-check the tooling (no GPU needed)
 
 ```bash
-uv run --with rdkit --with numpy --with pandas --with matplotlib --with pytest \
-    pytest -q tests/test_splits_and_plots.py
+uv run --no-sync pytest -q tests/test_models.py
+uv run --no-sync python experiments/train_baselines.py \
+    --task causal_lm --tokenizer rcm \
+    --data-path autoresearch/splits/track_b_train.jsonl \
+    --val-path  autoresearch/splits/track_b_val.jsonl \
+    --iso-flops 2e8 --device cpu --smoke-test
 ```
 
 ## Troubleshooting
 
-- **`molwarp.baselines` / `molwarp.measure` not found** — the package branch is not
-  merged yet; either check out the tokenizer/measure branch or wait for the merge.
-- **`Validation split not found`** — run Step 3 first.
-- **CUDA OOM in Track B** — lower the model width in the training config or set
-  `MOLWARP_MAX_VRAM_MB` to your card's real ceiling; the evaluator discards runs
-  above the ceiling.
-- **No figures** — `experiments/results/` is empty; run Steps 3–4 first.
+- **`torch.cuda.is_available()` is `False`** — the CUDA wheel was not installed
+  or the driver is too old. Re-run
+  `uv pip install torch --index-url https://download.pytorch.org/whl/cu124`,
+  update the NVIDIA driver, and reboot. Confirm with the Step 2 check.
+- **CUDA OOM on the 6 GB RTX 4050** — lower `BATCH_SIZE` (e.g. `8`) or
+  `MAX_SEQ_LEN` (e.g. `128`), or use a smaller `PRESET` (`tiny`).
+- **`uv run` not found / wrong Python** — run `uv sync` first, or set
+  `PYTHON=/path/to/python` (Linux) / `$env:PYTHON="C:\path\python.exe"`
+  (Windows) and re-run.
+- **`molwarp.baselines` import error** — the tokenizer package is missing; run
+  `uv sync` from the repo root.
+- **`Validation split not found`** — confirm
+  `autoresearch/splits/track_b_val.jsonl` exists (Step 3).
+- **No figures** — the relevant artifact is missing; run Step 4 first, then
+  `uv run --no-sync python experiments/plot_results.py --results-dir experiments/results`.
