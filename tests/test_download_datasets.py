@@ -138,6 +138,19 @@ def test_verify_only_reports_zero_leakage(offline_build) -> None:
     assert report["verified_files"] >= 1
     assert report["locked_test_files"]
     assert all(value == 0 for split in report["leakage"].values() for value in split.values())
+    # Identifiers that are missing (NaN/None) must never be counted as shared.
+    assert dd.split_leakage(
+        {
+            "train": [{"scaffold": float("nan"), "canonical_smiles": "CCO"}],
+            "val": [{"scaffold": float("nan"), "canonical_smiles": "CCC"}],
+            "test": [{"scaffold": None, "canonical_smiles": "CCN"}],
+        },
+        ["scaffold"],
+    ) == {"scaffold:train|val": 0, "scaffold:train|test": 0, "scaffold:val|test": 0}
+    # Windows-style separators in a manifest must resolve on any platform.
+    assert dd._resolve_relative(config.data_dir, "processed\\qm9\\val.parquet") == (
+        config.data_dir / "processed" / "qm9" / "val.parquet"
+    )
 
 
 def test_verify_only_detects_tampering(tmp_path: Path) -> None:
@@ -282,7 +295,10 @@ def test_zero_leakage_across_all_datasets(offline_build) -> None:
             }
             for field in split["leakage_fields"]:
                 value_sets = {
-                    key: {str(value) for value in frames[key][field].tolist() if str(value)}
+                    key: {
+                        dd._normalize_leakage_value(value)
+                        for value in frames[key][field].tolist()
+                    } - {""}
                     for key in SPLIT_NAMES
                 }
                 for left, right in itertools.combinations(SPLIT_NAMES, 2):

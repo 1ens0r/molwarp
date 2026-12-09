@@ -569,13 +569,19 @@ def plot_fig6(results_dir: Path, stage2_dir: Path, figures_dir: Path, dpi: int =
     if df.empty or "metric" not in df.columns or "target" not in df.columns:
         return None
 
-    scope_col = "seed_scope" if "seed_scope" in df.columns else (
-        "scope" if "scope" in df.columns else None
+    scope_col = "scope" if "scope" in df.columns else (
+        "seed_scope" if "seed_scope" in df.columns else None
     )
     if scope_col is not None:
-        all_rows = df[df[scope_col].astype(str) == "all"]
+        scope_values = df[scope_col].astype(str)
+        all_rows = df.loc[scope_values == "all"]
         if not all_rows.empty:
             df = all_rows
+        else:
+            # Fall back to the first (pooled) scope so per-target / per-dataset
+            # / per-architecture scopes never get averaged together.
+            first_scope = scope_values.iloc[0]
+            df = df.loc[scope_values == first_scope]
 
     pivot = df.pivot_table(
         index="metric", columns="target", values="partial_correlation", aggfunc="mean"
@@ -782,6 +788,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Render molwarp publication figures from result artifacts.")
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     parser.add_argument("--figures-dir", type=Path, default=DEFAULT_FIGURES_DIR)
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Alias for --figures-dir (kept for parity with the other experiment CLIs).",
+    )
     parser.add_argument("--stage2-dir", type=Path, default=None,
                         help="Stage 2 diagnostics directory (auto-detected under --results-dir).")
     parser.add_argument("--dpi", type=int, default=300)
@@ -791,9 +803,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    figures_dir = args.out_dir if args.out_dir is not None else args.figures_dir
     generate_all_plots(
         args.results_dir,
-        args.figures_dir,
+        figures_dir,
         dpi=args.dpi,
         formats=tuple(args.formats),
         stage2_dir=args.stage2_dir,

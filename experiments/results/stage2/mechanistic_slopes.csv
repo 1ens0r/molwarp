@@ -1,9 +1,9 @@
 arch_pos_enc,arch_mode,target,span_metric,n,slope,intercept,r2
-nope,causal,abs_error,ring_closure_jump_max,82480.0,-1.0761362137978592,70.9594727143806,0.011646248958088856
-nope,causal,excess_transformer_error,ring_closure_jump_max,0.0,,,
-nope,mlm,abs_error,ring_closure_jump_max,82580.0,-1.518311100611711,73.42128601950063,0.02477725755786342
-nope,mlm,excess_transformer_error,ring_closure_jump_max,0.0,,,
-rope,causal,abs_error,ring_closure_jump_max,89628.0,-1.3310907658128726,68.27140998349553,0.019817371020544483
-rope,causal,excess_transformer_error,ring_closure_jump_max,0.0,,,
-rope,mlm,abs_error,ring_closure_jump_max,82480.0,-1.3488139312973326,72.6198676831829,0.018679209649982043
-rope,mlm,excess_transformer_error,ring_closure_jump_max,0.0,,,
+nope,causal,abs_error,ring_closure_jump_max,82480.0,-1.7342831399653675,86.21260907801503,0.019550534600055625
+nope,causal,excess_transformer_error,ring_closure_jump_max,9264.0,-1.3829306553098244,46.13094460098539,0.02472365629800466
+nope,mlm,abs_error,ring_closure_jump_max,82480.0,-1.8674508478675267,80.31415457086628,0.025776450427106745
+nope,mlm,excess_transformer_error,ring_closure_jump_max,9264.0,-1.195213575849159,41.547250469234534,0.0221545884497949
+rope,causal,abs_error,ring_closure_jump_max,82480.0,-1.9476991640828114,85.11976159314109,0.02584791726546265
+rope,causal,excess_transformer_error,ring_closure_jump_max,9264.0,-1.3719610920758265,44.56165468356664,0.026528572532286798
+rope,mlm,abs_error,ring_closure_jump_max,82480.0,-1.6684508225816106,79.20472518148607,0.020487237403064906
+rope,mlm,excess_transformer_error,ring_closure_jump_max,9264.0,-1.0851814947298244,40.01406970316002,0.017930696819856262

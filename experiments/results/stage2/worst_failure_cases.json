@@ -1,40 +1,123 @@
 {
-  "score_column": "abs_error",
+  "score_column": "excess_transformer_error",
   "n_cases": 25,
   "cases": [
     {
-      "mol_id": "qm9_scaffold:val:11601",
-      "canonical_smiles": "CCCCCCCCO",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:220",
+      "canonical_smiles": "CC#CCOCCC=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "canonical",
-      "traversal": "canonical",
-      "arch_pos_enc": "nope",
-      "arch_mode": "mlm",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 3286.0203,
-      "y_pred": 1489.9303282147907,
-      "abs_error": 1796.0899717852094,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2584.7068,
+      "y_pred": 1365.5265424748018,
+      "abs_error": 1219.1802575251982,
+      "excess_transformer_error": 1198.938276615482,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 10
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 9
         },
         {
           "atom_index": 2,
-          "token_index": 2
+          "token_index": 7
         },
         {
           "atom_index": 3,
+          "token_index": 6
+        },
+        {
+          "atom_index": 4,
+          "token_index": 5
+        },
+        {
+          "atom_index": 5,
+          "token_index": 4
+        },
+        {
+          "atom_index": 6,
           "token_index": 3
+        },
+        {
+          "atom_index": 7,
+          "token_index": 2
+        },
+        {
+          "atom_index": 8,
+          "token_index": 0
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.20031927733957,
+          "contact_gap": 0.29968072266042967,
+          "token_span": 5
+        },
+        {
+          "atom_u": 1,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 4.286377083681554,
+          "contact_gap": 0.213622916318446,
+          "token_span": 5
+        },
+        {
+          "atom_u": 2,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.499564331553285,
+          "contact_gap": 0.00043566844671527605,
+          "token_span": 4
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:577",
+      "canonical_smiles": "CCCOCC#CC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2674.3436,
+      "y_pred": 1404.702481743738,
+      "abs_error": 1269.6411182562622,
+      "excess_transformer_error": 1183.8503752002607,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 8
+        },
+        {
+          "atom_index": 1,
+          "token_index": 7
+        },
+        {
+          "atom_index": 2,
+          "token_index": 6
+        },
+        {
+          "atom_index": 3,
+          "token_index": 5
         },
         {
           "atom_index": 4,
@@ -42,19 +125,77 @@
         },
         {
           "atom_index": 5,
-          "token_index": 5
+          "token_index": 3
         },
         {
           "atom_index": 6,
-          "token_index": 6
+          "token_index": 0
         },
         {
           "atom_index": 7,
-          "token_index": 7
+          "token_index": 10
         },
         {
           "atom_index": 8,
+          "token_index": 12
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": []
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:572",
+      "canonical_smiles": "CCOCC#CCC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2587.6162,
+      "y_pred": 1373.1914001578546,
+      "abs_error": 1214.4247998421454,
+      "excess_transformer_error": 1175.6163987847103,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 10
+        },
+        {
+          "atom_index": 1,
+          "token_index": 9
+        },
+        {
+          "atom_index": 2,
           "token_index": 8
+        },
+        {
+          "atom_index": 3,
+          "token_index": 7
+        },
+        {
+          "atom_index": 4,
+          "token_index": 6
+        },
+        {
+          "atom_index": 5,
+          "token_index": 4
+        },
+        {
+          "atom_index": 6,
+          "token_index": 3
+        },
+        {
+          "atom_index": 7,
+          "token_index": 2
+        },
+        {
+          "atom_index": 8,
+          "token_index": 0
         }
       ],
       "ring_closure_jumps": [],
@@ -63,65 +204,49 @@
           "atom_u": 0,
           "atom_v": 4,
           "graph_hops": 4,
-          "distance_3d": 4.457853109146057,
-          "contact_gap": 0.0421468908539433,
-          "token_span": 4
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 5,
-          "graph_hops": 4,
-          "distance_3d": 4.459172108051383,
-          "contact_gap": 0.040827891948617356,
-          "token_span": 4
-        },
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 4.470981050212537,
-          "contact_gap": 0.029018949787462667,
+          "distance_3d": 4.373466300122329,
+          "contact_gap": 0.1265336998776707,
           "token_span": 4
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11605",
-      "canonical_smiles": "OCCCCCCCO",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:555",
+      "canonical_smiles": "O=CCCC#CCCO",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 3197.5687,
-      "y_pred": 1416.469078667424,
-      "abs_error": 1781.099621332576,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2697.8341,
+      "y_pred": 1406.405783451083,
+      "abs_error": 1291.428316548917,
+      "excess_transformer_error": 1172.3343756442289,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 12
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 10
         },
         {
           "atom_index": 2,
-          "token_index": 2
+          "token_index": 9
         },
         {
           "atom_index": 3,
-          "token_index": 3
+          "token_index": 8
         },
         {
           "atom_index": 4,
-          "token_index": 4
+          "token_index": 7
         },
         {
           "atom_index": 5,
@@ -129,15 +254,15 @@
         },
         {
           "atom_index": 6,
-          "token_index": 6
+          "token_index": 4
         },
         {
           "atom_index": 7,
-          "token_index": 7
+          "token_index": 0
         },
         {
           "atom_index": 8,
-          "token_index": 8
+          "token_index": 2
         }
       ],
       "ring_closure_jumps": [],
@@ -146,27 +271,493 @@
           "atom_u": 4,
           "atom_v": 8,
           "graph_hops": 4,
-          "distance_3d": 4.4104659314525465,
-          "contact_gap": 0.0895340685474535,
+          "distance_3d": 3.8834972887988144,
+          "contact_gap": 0.6165027112011856,
+          "token_span": 5
+        },
+        {
+          "atom_u": 0,
+          "atom_v": 4,
+          "graph_hops": 4,
+          "distance_3d": 4.254339304198833,
+          "contact_gap": 0.2456606958011669,
+          "token_span": 5
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:570",
+      "canonical_smiles": "CC(=O)C#CCCCO",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2477.2395,
+      "y_pred": 1402.999180036393,
+      "abs_error": 1074.2403199636071,
+      "excess_transformer_error": 1037.1239213424633,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 11
+        },
+        {
+          "atom_index": 1,
+          "token_index": 6
+        },
+        {
+          "atom_index": 2,
+          "token_index": 9
+        },
+        {
+          "atom_index": 3,
+          "token_index": 5
+        },
+        {
+          "atom_index": 4,
+          "token_index": 3
+        },
+        {
+          "atom_index": 5,
+          "token_index": 2
+        },
+        {
+          "atom_index": 6,
+          "token_index": 0
+        },
+        {
+          "atom_index": 7,
+          "token_index": 13
+        },
+        {
+          "atom_index": 8,
+          "token_index": 14
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 3,
+          "atom_v": 7,
+          "graph_hops": 4,
+          "distance_3d": 4.365182530897739,
+          "contact_gap": 0.134817469102261,
+          "token_span": 8
+        },
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.417049481618465,
+          "contact_gap": 0.08295051838153533,
+          "token_span": 11
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:219",
+      "canonical_smiles": "CC#CCCCOC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2506.6459,
+      "y_pred": 1404.702481743738,
+      "abs_error": 1101.943418256262,
+      "excess_transformer_error": 1017.7903430777404,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 12
+        },
+        {
+          "atom_index": 1,
+          "token_index": 11
+        },
+        {
+          "atom_index": 2,
+          "token_index": 9
+        },
+        {
+          "atom_index": 3,
+          "token_index": 0
+        },
+        {
+          "atom_index": 4,
+          "token_index": 2
+        },
+        {
+          "atom_index": 5,
+          "token_index": 3
+        },
+        {
+          "atom_index": 6,
+          "token_index": 4
+        },
+        {
+          "atom_index": 7,
+          "token_index": 5
+        },
+        {
+          "atom_index": 8,
+          "token_index": 7
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.015143530095139,
+          "contact_gap": 0.4848564699048614,
+          "token_span": 5
+        },
+        {
+          "atom_u": 1,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 4.130791190074182,
+          "contact_gap": 0.3692088099258184,
+          "token_span": 8
+        },
+        {
+          "atom_u": 2,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.220635822377933,
+          "contact_gap": 0.27936417762206656,
+          "token_span": 5
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:571",
+      "canonical_smiles": "COCCC#CC(C)=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2428.072,
+      "y_pred": 1402.999180036393,
+      "abs_error": 1025.0728199636071,
+      "excess_transformer_error": 999.604778432336,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 7
+        },
+        {
+          "atom_index": 1,
+          "token_index": 6
+        },
+        {
+          "atom_index": 2,
+          "token_index": 5
+        },
+        {
+          "atom_index": 3,
+          "token_index": 4
+        },
+        {
+          "atom_index": 4,
+          "token_index": 3
+        },
+        {
+          "atom_index": 5,
+          "token_index": 0
+        },
+        {
+          "atom_index": 6,
+          "token_index": 9
+        },
+        {
+          "atom_index": 7,
+          "token_index": 14
+        },
+        {
+          "atom_index": 8,
+          "token_index": 12
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 1,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 3.999006705502956,
+          "contact_gap": 0.5009932944970439,
+          "token_span": 6
+        },
+        {
+          "atom_u": 0,
+          "atom_v": 4,
+          "graph_hops": 4,
+          "distance_3d": 4.30998232424387,
+          "contact_gap": 0.19001767575613027,
           "token_span": 4
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11580",
-      "canonical_smiles": "CCCCCO[CH+][NH2+]C",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:210",
+      "canonical_smiles": "C#CCCCOCC=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2485.6213,
+      "y_pred": 1391.92771893865,
+      "abs_error": 1093.6935810613497,
+      "excess_transformer_error": 968.2201484238068,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 12
+        },
+        {
+          "atom_index": 1,
+          "token_index": 10
+        },
+        {
+          "atom_index": 2,
+          "token_index": 9
+        },
+        {
+          "atom_index": 3,
+          "token_index": 8
+        },
+        {
+          "atom_index": 4,
+          "token_index": 7
+        },
+        {
+          "atom_index": 5,
+          "token_index": 0
+        },
+        {
+          "atom_index": 6,
+          "token_index": 2
+        },
+        {
+          "atom_index": 7,
+          "token_index": 3
+        },
+        {
+          "atom_index": 8,
+          "token_index": 5
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 2,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.274252264886039,
+          "contact_gap": 0.22574773511396096,
+          "token_span": 7
+        },
+        {
+          "atom_u": 1,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 4.331331217422055,
+          "contact_gap": 0.16866878257794493,
+          "token_span": 10
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:551",
+      "canonical_smiles": "CCC(=O)C#CCCO",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2383.97,
+      "y_pred": 1399.5925766217028,
+      "abs_error": 984.377423378297,
+      "excess_transformer_error": 868.5902709349481,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 10
+        },
+        {
+          "atom_index": 1,
+          "token_index": 9
+        },
+        {
+          "atom_index": 2,
+          "token_index": 4
+        },
+        {
+          "atom_index": 3,
+          "token_index": 7
+        },
+        {
+          "atom_index": 4,
+          "token_index": 3
+        },
+        {
+          "atom_index": 5,
+          "token_index": 0
+        },
+        {
+          "atom_index": 6,
+          "token_index": 12
+        },
+        {
+          "atom_index": 7,
+          "token_index": 13
+        },
+        {
+          "atom_index": 8,
+          "token_index": 14
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 3.9192531676612665,
+          "contact_gap": 0.5807468323387335,
+          "token_span": 11
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:563",
+      "canonical_smiles": "COC[C@@H](C)C#CC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2946.7938,
-      "y_pred": 1240.3633434511335,
-      "abs_error": 1706.4304565488665,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2114.4583,
+      "y_pred": 1264.1800908877715,
+      "abs_error": 850.2782091122283,
+      "excess_transformer_error": 821.6728364163431,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 11
+        },
+        {
+          "atom_index": 1,
+          "token_index": 10
+        },
+        {
+          "atom_index": 2,
+          "token_index": 9
+        },
+        {
+          "atom_index": 3,
+          "token_index": 2
+        },
+        {
+          "atom_index": 4,
+          "token_index": 13
+        },
+        {
+          "atom_index": 5,
+          "token_index": 0
+        },
+        {
+          "atom_index": 6,
+          "token_index": 16
+        },
+        {
+          "atom_index": 7,
+          "token_index": 17
+        },
+        {
+          "atom_index": 8,
+          "token_index": 19
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 1,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 3.8416562852144325,
+          "contact_gap": 0.6583437147855675,
+          "token_span": 6
+        },
+        {
+          "atom_u": 0,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 4.249723032127594,
+          "contact_gap": 0.2502769678724057,
+          "token_span": 11
+        },
+        {
+          "atom_u": 0,
+          "atom_v": 4,
+          "graph_hops": 4,
+          "distance_3d": 4.252498150331193,
+          "contact_gap": 0.24750184966880706,
+          "token_span": 2
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:218",
+      "canonical_smiles": "CC#CCC[C@@H](O)C=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2166.7671,
+      "y_pred": 1246.7212483874848,
+      "abs_error": 920.0458516125152,
+      "excess_transformer_error": 815.1314198139979,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
@@ -180,27 +771,27 @@
         },
         {
           "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
           "token_index": 3
         },
         {
-          "atom_index": 4,
+          "atom_index": 3,
           "token_index": 4
         },
         {
-          "atom_index": 5,
+          "atom_index": 4,
           "token_index": 5
         },
         {
-          "atom_index": 6,
+          "atom_index": 5,
           "token_index": 6
         },
         {
+          "atom_index": 6,
+          "token_index": 13
+        },
+        {
           "atom_index": 7,
-          "token_index": 11
+          "token_index": 15
         },
         {
           "atom_index": 8,
@@ -210,134 +801,269 @@
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
-          "atom_u": 0,
-          "atom_v": 4,
-          "graph_hops": 4,
-          "distance_3d": 3.780010368737245,
-          "contact_gap": 0.719989631262755,
-          "token_span": 4
-        },
-        {
-          "atom_u": 3,
-          "atom_v": 7,
-          "graph_hops": 4,
-          "distance_3d": 4.390725006296042,
-          "contact_gap": 0.10927499370395832,
-          "token_span": 8
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 5,
-          "graph_hops": 4,
-          "distance_3d": 4.462933656065886,
-          "contact_gap": 0.03706634393411434,
-          "token_span": 4
-        },
-        {
           "atom_u": 2,
           "atom_v": 6,
           "graph_hops": 4,
-          "distance_3d": 4.478203672262199,
-          "contact_gap": 0.021796327737800603,
+          "distance_3d": 4.379601606466955,
+          "contact_gap": 0.12039839353304504,
+          "token_span": 10
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:215",
+      "canonical_smiles": "CC#C[C@@H](O)CCC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2108.1589,
+      "y_pred": 1260.7734874730816,
+      "abs_error": 847.3854125269183,
+      "excess_transformer_error": 802.8003720714474,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 17
+        },
+        {
+          "atom_index": 1,
+          "token_index": 16
+        },
+        {
+          "atom_index": 2,
+          "token_index": 14
+        },
+        {
+          "atom_index": 3,
+          "token_index": 7
+        },
+        {
+          "atom_index": 4,
+          "token_index": 19
+        },
+        {
+          "atom_index": 5,
+          "token_index": 6
+        },
+        {
+          "atom_index": 6,
+          "token_index": 5
+        },
+        {
+          "atom_index": 7,
+          "token_index": 0
+        },
+        {
+          "atom_index": 8,
+          "token_index": 3
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 3,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.406552648866207,
+          "contact_gap": 0.09344735113379343,
           "token_span": 4
         },
         {
           "atom_u": 4,
+          "atom_v": 7,
+          "graph_hops": 4,
+          "distance_3d": 4.486875567294507,
+          "contact_gap": 0.013124432705493128,
+          "token_span": 19
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:503",
+      "canonical_smiles": "C[C@H](C#CCO)CC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2132.8121,
+      "y_pred": 1300.80107759569,
+      "abs_error": 832.0110224043101,
+      "excess_transformer_error": 801.1481097978958,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 14
+        },
+        {
+          "atom_index": 1,
+          "token_index": 7
+        },
+        {
+          "atom_index": 2,
+          "token_index": 6
+        },
+        {
+          "atom_index": 3,
+          "token_index": 4
+        },
+        {
+          "atom_index": 4,
+          "token_index": 0
+        },
+        {
+          "atom_index": 5,
+          "token_index": 2
+        },
+        {
+          "atom_index": 6,
+          "token_index": 16
+        },
+        {
+          "atom_index": 7,
+          "token_index": 17
+        },
+        {
+          "atom_index": 8,
+          "token_index": 19
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 0,
           "atom_v": 8,
           "graph_hops": 4,
-          "distance_3d": 4.490356906258267,
-          "contact_gap": 0.00964309374173311,
+          "distance_3d": 3.3572155558779286,
+          "contact_gap": 1.1427844441220714,
+          "token_span": 5
+        },
+        {
+          "atom_u": 2,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.333931692489426,
+          "contact_gap": 0.16606830751057444,
           "token_span": 13
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11604",
-      "canonical_smiles": "COCCCCCOC",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:554",
+      "canonical_smiles": "CCCC#CCOC=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 3093.8987,
-      "y_pred": 1416.469078667424,
-      "abs_error": 1677.4296213325763,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 8
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": []
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11581",
-      "canonical_smiles": "C[NH2+][CH+]OCCCOC",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
       "arch_pos_enc": "rope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2813.5791,
-      "y_pred": 1183.3805591275766,
-      "abs_error": 1630.1985408724233,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2372.4221,
+      "y_pred": 1385.11451210927,
+      "abs_error": 987.3075878907298,
+      "excess_transformer_error": 798.1721115054424,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 12
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 11
         },
         {
           "atom_index": 2,
+          "token_index": 10
+        },
+        {
+          "atom_index": 3,
+          "token_index": 9
+        },
+        {
+          "atom_index": 4,
           "token_index": 7
+        },
+        {
+          "atom_index": 5,
+          "token_index": 6
+        },
+        {
+          "atom_index": 6,
+          "token_index": 0
+        },
+        {
+          "atom_index": 7,
+          "token_index": 2
+        },
+        {
+          "atom_index": 8,
+          "token_index": 4
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.105200118517897,
+          "contact_gap": 0.3947998814821032,
+          "token_span": 3
+        },
+        {
+          "atom_u": 0,
+          "atom_v": 4,
+          "graph_hops": 4,
+          "distance_3d": 4.436325383055026,
+          "contact_gap": 0.063674616944974,
+          "token_span": 5
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:562",
+      "canonical_smiles": "C[C@H](C#CC=O)CCO",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2116.9995,
+      "y_pred": 1283.7680605222397,
+      "abs_error": 833.2314394777602,
+      "excess_transformer_error": 770.479932382408,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 17
+        },
+        {
+          "atom_index": 1,
+          "token_index": 3
+        },
+        {
+          "atom_index": 2,
+          "token_index": 10
         },
         {
           "atom_index": 3,
@@ -349,120 +1075,147 @@
         },
         {
           "atom_index": 5,
-          "token_index": 14
-        },
-        {
-          "atom_index": 6,
           "token_index": 15
         },
         {
+          "atom_index": 6,
+          "token_index": 2
+        },
+        {
           "atom_index": 7,
-          "token_index": 16
+          "token_index": 1
         },
         {
           "atom_index": 8,
-          "token_index": 17
+          "token_index": 0
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
-          "atom_u": 1,
-          "atom_v": 7,
-          "graph_hops": 6,
-          "distance_3d": 2.6929639968772108,
-          "contact_gap": 1.8070360031227892,
-          "token_span": 15
-        },
-        {
           "atom_u": 3,
           "atom_v": 7,
           "graph_hops": 4,
-          "distance_3d": 3.244401643233479,
-          "contact_gap": 1.2555983567665212,
-          "token_span": 4
+          "distance_3d": 3.945690829873796,
+          "contact_gap": 0.5543091701262042,
+          "token_span": 11
         },
         {
           "atom_u": 2,
-          "atom_v": 7,
-          "graph_hops": 5,
-          "distance_3d": 3.3913954843437386,
-          "contact_gap": 1.1086045156562614,
-          "token_span": 9
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 3.9629434908392898,
+          "contact_gap": 0.5370565091607102,
+          "token_span": 10
         },
         {
-          "atom_u": 1,
-          "atom_v": 6,
-          "graph_hops": 5,
-          "distance_3d": 3.4449798739974407,
-          "contact_gap": 1.0550201260025593,
+          "atom_u": 0,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.483706776637387,
+          "contact_gap": 0.016293223362612963,
+          "token_span": 17
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:552",
+      "canonical_smiles": "CC(=O)CC#CCCO",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 2198.3037,
+      "y_pred": 1402.999180036393,
+      "abs_error": 795.3045199636069,
+      "excess_transformer_error": 757.7773918522565,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 8
+        },
+        {
+          "atom_index": 1,
+          "token_index": 3
+        },
+        {
+          "atom_index": 2,
+          "token_index": 6
+        },
+        {
+          "atom_index": 3,
+          "token_index": 2
+        },
+        {
+          "atom_index": 4,
+          "token_index": 0
+        },
+        {
+          "atom_index": 5,
+          "token_index": 11
+        },
+        {
+          "atom_index": 6,
+          "token_index": 12
+        },
+        {
+          "atom_index": 7,
+          "token_index": 13
+        },
+        {
+          "atom_index": 8,
+          "token_index": 14
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 2,
+          "atom_v": 5,
+          "graph_hops": 4,
+          "distance_3d": 3.544088378818501,
+          "contact_gap": 0.9559116211814991,
+          "token_span": 5
+        },
+        {
+          "atom_u": 4,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 3.8482454327289735,
+          "contact_gap": 0.6517545672710265,
           "token_span": 14
         },
         {
-          "atom_u": 0,
-          "atom_v": 7,
-          "graph_hops": 7,
-          "distance_3d": 3.531115720217636,
-          "contact_gap": 0.968884279782364,
-          "token_span": 16
-        },
-        {
           "atom_u": 2,
-          "atom_v": 6,
-          "graph_hops": 4,
-          "distance_3d": 3.615492031598289,
-          "contact_gap": 0.884507968401711,
-          "token_span": 8
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 5,
-          "graph_hops": 4,
-          "distance_3d": 3.757686525994141,
-          "contact_gap": 0.7423134740058588,
-          "token_span": 13
-        },
-        {
-          "atom_u": 1,
           "atom_v": 8,
           "graph_hops": 7,
-          "distance_3d": 3.7578426956683084,
-          "contact_gap": 0.7421573043316916,
-          "token_span": 16
-        },
-        {
-          "atom_u": 0,
-          "atom_v": 4,
-          "graph_hops": 4,
-          "distance_3d": 4.029149719794454,
-          "contact_gap": 0.4708502802055463,
-          "token_span": 13
-        },
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 4.029336238346013,
-          "contact_gap": 0.47066376165398705,
-          "token_span": 4
+          "distance_3d": 4.291308376235808,
+          "contact_gap": 0.20869162376419226,
+          "token_span": 8
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11597",
-      "canonical_smiles": "COCCCCCC=O",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:573",
+      "canonical_smiles": "CC#CC(=O)CCOC",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2921.8481,
-      "y_pred": 1317.8498669463013,
-      "abs_error": 1603.9982330536989,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2212.0486,
+      "y_pred": 1382.5595595482523,
+      "abs_error": 829.4890404517478,
+      "excess_transformer_error": 751.3250593361937,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
@@ -476,392 +1229,153 @@
         },
         {
           "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
           "token_index": 3
         },
         {
-          "atom_index": 4,
+          "atom_index": 3,
           "token_index": 4
         },
         {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
+          "atom_index": 4,
           "token_index": 7
         },
         {
-          "atom_index": 8,
+          "atom_index": 5,
           "token_index": 9
+        },
+        {
+          "atom_index": 6,
+          "token_index": 10
+        },
+        {
+          "atom_index": 7,
+          "token_index": 11
+        },
+        {
+          "atom_index": 8,
+          "token_index": 12
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
           "atom_u": 4,
-          "atom_v": 8,
+          "atom_v": 7,
           "graph_hops": 4,
-          "distance_3d": 4.018557748011044,
-          "contact_gap": 0.4814422519889563,
-          "token_span": 5
-        },
-        {
-          "atom_u": 0,
-          "atom_v": 4,
-          "graph_hops": 4,
-          "distance_3d": 4.163743100016013,
-          "contact_gap": 0.33625689998398656,
-          "token_span": 4
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 5,
-          "graph_hops": 4,
-          "distance_3d": 4.358122075900651,
-          "contact_gap": 0.14187792409934907,
+          "distance_3d": 4.190911924737895,
+          "contact_gap": 0.309088075262105,
           "token_span": 4
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:0",
-      "canonical_smiles": "C#C",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "rcm",
-      "traversal": "rcm",
-      "arch_pos_enc": "rope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 59.5248,
-      "y_pred": 1656.9791970485294,
-      "abs_error": 1597.4543970485295,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 2
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": []
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11297",
-      "canonical_smiles": "CC#CC#CCCCC",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:507",
+      "canonical_smiles": "CCC(=O)CC#CCO",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
       "tokenizer": "randomized",
       "traversal": "randomized",
-      "arch_pos_enc": "rope",
-      "arch_mode": "mlm",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2974.4899,
-      "y_pred": 1392.3174349806184,
-      "abs_error": 1582.1724650193817,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2242.839,
+      "y_pred": 1404.702481743738,
+      "abs_error": 838.136518256262,
+      "excess_transformer_error": 740.7908008561933,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 12
+          "token_index": 14
         },
         {
           "atom_index": 1,
-          "token_index": 11
+          "token_index": 13
         },
         {
           "atom_index": 2,
-          "token_index": 0
+          "token_index": 8
         },
         {
           "atom_index": 3,
-          "token_index": 2
+          "token_index": 11
         },
         {
           "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
           "token_index": 7
         },
         {
+          "atom_index": 5,
+          "token_index": 6
+        },
+        {
+          "atom_index": 6,
+          "token_index": 4
+        },
+        {
+          "atom_index": 7,
+          "token_index": 0
+        },
+        {
           "atom_index": 8,
-          "token_index": 8
+          "token_index": 2
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
           "atom_u": 3,
-          "atom_v": 7,
+          "atom_v": 6,
           "graph_hops": 4,
-          "distance_3d": 4.388570595497229,
-          "contact_gap": 0.11142940450277106,
-          "token_span": 5
+          "distance_3d": 4.030589815946693,
+          "contact_gap": 0.4694101840533067,
+          "token_span": 7
+        },
+        {
+          "atom_u": 1,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.403882849676677,
+          "contact_gap": 0.09611715032332313,
+          "token_span": 9
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11595",
-      "canonical_smiles": "CCCCCOCC=O",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2882.5223,
-      "y_pred": 1317.8498669463013,
-      "abs_error": 1564.6724330536988,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 4.193074180755703,
-          "contact_gap": 0.30692581924429696,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11483",
-      "canonical_smiles": "O=CC#CCCCCO",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:234",
+      "canonical_smiles": "C[C@@H](O)CC#CCC=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
       "tokenizer": "randomized",
       "traversal": "randomized",
-      "arch_pos_enc": "rope",
-      "arch_mode": "mlm",
-      "target_name": "r2",
-      "y_true": 2796.765,
-      "y_pred": 1236.58964912507,
-      "abs_error": 1560.1753508749298,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 2
-        },
-        {
-          "atom_index": 2,
-          "token_index": 3
-        },
-        {
-          "atom_index": 3,
-          "token_index": 5
-        },
-        {
-          "atom_index": 4,
-          "token_index": 6
-        },
-        {
-          "atom_index": 5,
-          "token_index": 7
-        },
-        {
-          "atom_index": 6,
-          "token_index": 8
-        },
-        {
-          "atom_index": 7,
-          "token_index": 9
-        },
-        {
-          "atom_index": 8,
-          "token_index": 10
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 2,
-          "atom_v": 6,
-          "graph_hops": 4,
-          "distance_3d": 4.250916040749134,
-          "contact_gap": 0.24908395925086602,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:10800",
-      "canonical_smiles": "CCCC#CC#CCO",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2991.3901,
-      "y_pred": 1431.5638559716774,
-      "abs_error": 1559.8262440283227,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2119.1393,
+      "y_pred": 1263.328440034099,
+      "abs_error": 855.8108599659008,
+      "excess_transformer_error": 735.606900832679,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
-          "token_index": 6
-        },
-        {
-          "atom_index": 6,
-          "token_index": 8
-        },
-        {
-          "atom_index": 7,
           "token_index": 9
         },
         {
-          "atom_index": 8,
-          "token_index": 10
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 0,
-          "atom_v": 4,
-          "graph_hops": 4,
-          "distance_3d": 4.3343674491817925,
-          "contact_gap": 0.1656325508182075,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:9709",
-      "canonical_smiles": "C[NH2+][CH+]OCCCC=O",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "rope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2651.9673,
-      "y_pred": 1115.5798510693048,
-      "abs_error": 1536.387448930695,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 2
         },
         {
           "atom_index": 2,
-          "token_index": 7
+          "token_index": 11
         },
         {
           "atom_index": 3,
-          "token_index": 12
+          "token_index": 0
         },
         {
           "atom_index": 4,
@@ -869,363 +1383,173 @@
         },
         {
           "atom_index": 5,
-          "token_index": 14
-        },
-        {
-          "atom_index": 6,
           "token_index": 15
         },
         {
-          "atom_index": 7,
+          "atom_index": 6,
           "token_index": 16
         },
         {
+          "atom_index": 7,
+          "token_index": 17
+        },
+        {
           "atom_index": 8,
-          "token_index": 18
+          "token_index": 19
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
-          "atom_u": 1,
+          "atom_u": 4,
           "atom_v": 8,
-          "graph_hops": 7,
-          "distance_3d": 2.6401861189926294,
-          "contact_gap": 1.8598138810073706,
-          "token_span": 17
-        },
-        {
-          "atom_u": 3,
-          "atom_v": 8,
-          "graph_hops": 5,
-          "distance_3d": 3.1140177899795844,
-          "contact_gap": 1.3859822100204156,
+          "graph_hops": 4,
+          "distance_3d": 3.6736160656003642,
+          "contact_gap": 0.8263839343996358,
           "token_span": 6
         },
         {
           "atom_u": 2,
-          "atom_v": 8,
-          "graph_hops": 6,
-          "distance_3d": 3.122784805948016,
-          "contact_gap": 1.377215194051984,
-          "token_span": 11
-        },
-        {
-          "atom_u": 4,
-          "atom_v": 8,
+          "atom_v": 5,
           "graph_hops": 4,
-          "distance_3d": 3.230405182918316,
-          "contact_gap": 1.2695948170816842,
-          "token_span": 5
-        },
-        {
-          "atom_u": 3,
-          "atom_v": 7,
-          "graph_hops": 4,
-          "distance_3d": 3.302024345573063,
-          "contact_gap": 1.197975654426937,
+          "distance_3d": 3.812423110152432,
+          "contact_gap": 0.687576889847568,
           "token_span": 4
-        },
-        {
-          "atom_u": 0,
-          "atom_v": 8,
-          "graph_hops": 8,
-          "distance_3d": 3.588056408190097,
-          "contact_gap": 0.9119435918099028,
-          "token_span": 18
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 7,
-          "graph_hops": 6,
-          "distance_3d": 3.621204625275116,
-          "contact_gap": 0.8787953747248838,
-          "token_span": 15
-        },
-        {
-          "atom_u": 2,
-          "atom_v": 7,
-          "graph_hops": 5,
-          "distance_3d": 3.74560179100336,
-          "contact_gap": 0.7543982089966401,
-          "token_span": 9
-        },
-        {
-          "atom_u": 2,
-          "atom_v": 6,
-          "graph_hops": 4,
-          "distance_3d": 3.8039465830511756,
-          "contact_gap": 0.6960534169488244,
-          "token_span": 8
-        },
-        {
-          "atom_u": 1,
-          "atom_v": 6,
-          "graph_hops": 5,
-          "distance_3d": 4.0209850453126315,
-          "contact_gap": 0.47901495468736854,
-          "token_span": 14
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:10799",
-      "canonical_smiles": "CCC#CC#CCCO",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:578",
+      "canonical_smiles": "C#CC(=O)CCCOC",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
       "tokenizer": "randomized",
       "traversal": "randomized",
-      "arch_pos_enc": "rope",
-      "arch_mode": "mlm",
-      "target_name": "r2",
-      "y_true": 2957.1958,
-      "y_pred": 1421.5006711021751,
-      "abs_error": 1535.6951288978248,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 10
-        },
-        {
-          "atom_index": 1,
-          "token_index": 9
-        },
-        {
-          "atom_index": 2,
-          "token_index": 8
-        },
-        {
-          "atom_index": 3,
-          "token_index": 6
-        },
-        {
-          "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
-          "token_index": 3
-        },
-        {
-          "atom_index": 6,
-          "token_index": 2
-        },
-        {
-          "atom_index": 7,
-          "token_index": 1
-        },
-        {
-          "atom_index": 8,
-          "token_index": 0
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 3.985873142400875,
-          "contact_gap": 0.5141268575991251,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11603",
-      "canonical_smiles": "CCOCCCOCC",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2952.8699,
-      "y_pred": 1417.4753971543741,
-      "abs_error": 1535.394502845626,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2152.1223,
+      "y_pred": 1406.405783451083,
+      "abs_error": 745.7165165489171,
+      "excess_transformer_error": 730.6110556661249,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 14
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 12
         },
         {
           "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
           "token_index": 7
         },
         {
-          "atom_index": 8,
-          "token_index": 8
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 2,
-          "atom_v": 6,
-          "graph_hops": 4,
-          "distance_3d": 4.247621991475235,
-          "contact_gap": 0.2523780085247651,
-          "token_span": 4
-        },
-        {
-          "atom_u": 3,
-          "atom_v": 7,
-          "graph_hops": 4,
-          "distance_3d": 4.476802641562938,
-          "contact_gap": 0.023197358437061943,
-          "token_span": 4
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:10801",
-      "canonical_smiles": "COCC#CC#CCO",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2869.6276,
-      "y_pred": 1344.0141476070073,
-      "abs_error": 1525.6134523929925,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
           "atom_index": 3,
-          "token_index": 3
+          "token_index": 10
         },
         {
           "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
           "token_index": 6
         },
         {
+          "atom_index": 5,
+          "token_index": 5
+        },
+        {
           "atom_index": 6,
-          "token_index": 8
+          "token_index": 0
         },
         {
           "atom_index": 7,
-          "token_index": 9
+          "token_index": 2
         },
         {
           "atom_index": 8,
-          "token_index": 10
+          "token_index": 3
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
-          "atom_u": 0,
-          "atom_v": 4,
+          "atom_u": 4,
+          "atom_v": 8,
           "graph_hops": 4,
-          "distance_3d": 4.342033916665857,
-          "contact_gap": 0.1579660833341432,
+          "distance_3d": 4.241584101537006,
+          "contact_gap": 0.25841589846299406,
+          "token_span": 3
+        },
+        {
+          "atom_u": 2,
+          "atom_v": 7,
+          "graph_hops": 4,
+          "distance_3d": 4.327075276485173,
+          "contact_gap": 0.1729247235148268,
           "token_span": 5
+        },
+        {
+          "atom_u": 3,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.3272818649687155,
+          "contact_gap": 0.17271813503128453,
+          "token_span": 10
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:5887",
-      "canonical_smiles": "CC#CC#CC#CC#N",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:558",
+      "canonical_smiles": "CC#CCC(=O)CCO",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
       "tokenizer": "randomized",
       "traversal": "randomized",
-      "arch_pos_enc": "rope",
-      "arch_mode": "mlm",
+      "arch_pos_enc": "nope",
+      "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2674.1664,
-      "y_pred": 1150.2978388690876,
-      "abs_error": 1523.8685611309124,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2198.3734,
+      "y_pred": 1408.1090851584281,
+      "abs_error": 790.2643148415718,
+      "excess_transformer_error": 717.8463718005759,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 5
-        },
-        {
-          "atom_index": 1,
-          "token_index": 4
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 0
-        },
-        {
-          "atom_index": 4,
-          "token_index": 8
-        },
-        {
-          "atom_index": 5,
           "token_index": 9
         },
         {
+          "atom_index": 1,
+          "token_index": 8
+        },
+        {
+          "atom_index": 2,
+          "token_index": 6
+        },
+        {
+          "atom_index": 3,
+          "token_index": 5
+        },
+        {
+          "atom_index": 4,
+          "token_index": 3
+        },
+        {
+          "atom_index": 5,
+          "token_index": 12
+        },
+        {
           "atom_index": 6,
-          "token_index": 11
+          "token_index": 2
         },
         {
           "atom_index": 7,
-          "token_index": 12
+          "token_index": 0
         },
         {
           "atom_index": 8,
@@ -1233,449 +1557,124 @@
         }
       ],
       "ring_closure_jumps": [],
-      "contacts_3d": []
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11602",
-      "canonical_smiles": "CCCOCCOCC",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2935.9559,
-      "y_pred": 1417.4753971543741,
-      "abs_error": 1518.4805028456258,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 8
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": []
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11596",
-      "canonical_smiles": "CCCCOCCC=O",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2833.3723,
-      "y_pred": 1317.8498669463013,
-      "abs_error": 1515.5224330536987,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
       "contacts_3d": [
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 3.800877868562846,
-          "contact_gap": 0.6991221314371541,
-          "token_span": 5
-        },
         {
           "atom_u": 3,
-          "atom_v": 7,
-          "graph_hops": 4,
-          "distance_3d": 4.292162517015894,
-          "contact_gap": 0.20783748298410565,
-          "token_span": 4
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11598",
-      "canonical_smiles": "COCCCOCC=O",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2749.0504,
-      "y_pred": 1235.5833306381198,
-      "abs_error": 1513.4670693618802,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 4,
           "atom_v": 8,
           "graph_hops": 4,
-          "distance_3d": 3.3649249065957023,
-          "contact_gap": 1.1350750934042977,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11599",
-      "canonical_smiles": "O=CCCOCCCO",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2750.189,
-      "y_pred": 1238.0991268554953,
-      "abs_error": 1512.0898731445045,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 2
-        },
-        {
-          "atom_index": 2,
-          "token_index": 3
-        },
-        {
-          "atom_index": 3,
-          "token_index": 4
-        },
-        {
-          "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
-          "token_index": 6
-        },
-        {
-          "atom_index": 6,
-          "token_index": 7
-        },
-        {
-          "atom_index": 7,
-          "token_index": 8
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 0,
-          "atom_v": 4,
-          "graph_hops": 4,
-          "distance_3d": 3.936151486375604,
-          "contact_gap": 0.563848513624396,
-          "token_span": 5
+          "distance_3d": 3.8321146262602808,
+          "contact_gap": 0.6678853737397192,
+          "token_span": 9
         },
         {
           "atom_u": 1,
           "atom_v": 5,
           "graph_hops": 4,
-          "distance_3d": 4.260412381959357,
-          "contact_gap": 0.23958761804064288,
+          "distance_3d": 3.955065041584675,
+          "contact_gap": 0.5449349584153249,
           "token_span": 4
         },
         {
-          "atom_u": 3,
-          "atom_v": 7,
+          "atom_u": 5,
+          "atom_v": 8,
           "graph_hops": 4,
-          "distance_3d": 4.4231296549793795,
-          "contact_gap": 0.07687034502062051,
-          "token_span": 4
+          "distance_3d": 4.110099420108378,
+          "contact_gap": 0.38990057989162175,
+          "token_span": 2
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11582",
-      "canonical_smiles": "CCCCCCCC#N",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:525",
+      "canonical_smiles": "CC[C@@H](O)C#CC(C)=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
       "tokenizer": "randomized",
       "traversal": "randomized",
-      "arch_pos_enc": "rope",
-      "arch_mode": "mlm",
-      "target_name": "r2",
-      "y_true": 2910.092,
-      "y_pred": 1409.4248492587724,
-      "abs_error": 1500.6671507412277,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 4
-        },
-        {
-          "atom_index": 5,
-          "token_index": 5
-        },
-        {
-          "atom_index": 6,
-          "token_index": 6
-        },
-        {
-          "atom_index": 7,
-          "token_index": 7
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 3.9757916276570135,
-          "contact_gap": 0.5242083723429865,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11312",
-      "canonical_smiles": "CCCC#CCCCO",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2970.6533,
-      "y_pred": 1475.8418693974877,
-      "abs_error": 1494.8114306025122,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2012.2602,
+      "y_pred": 1299.9494267420175,
+      "abs_error": 712.3107732579824,
+      "excess_transformer_error": 692.8638306804718,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 16
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 15
         },
         {
           "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 3
-        },
-        {
-          "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
-          "token_index": 6
-        },
-        {
-          "atom_index": 6,
-          "token_index": 7
-        },
-        {
-          "atom_index": 7,
           "token_index": 8
         },
         {
+          "atom_index": 3,
+          "token_index": 18
+        },
+        {
+          "atom_index": 4,
+          "token_index": 7
+        },
+        {
+          "atom_index": 5,
+          "token_index": 5
+        },
+        {
+          "atom_index": 6,
+          "token_index": 0
+        },
+        {
+          "atom_index": 7,
+          "token_index": 2
+        },
+        {
           "atom_index": 8,
-          "token_index": 9
+          "token_index": 21
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": []
     },
     {
-      "mol_id": "qm9_scaffold:val:11313",
-      "canonical_smiles": "COCC#CCCCO",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:556",
+      "canonical_smiles": "CCC#CC(=O)COC",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2868.7618,
-      "y_pred": 1379.2352946502654,
-      "abs_error": 1489.5265053497349,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2130.8165,
+      "y_pred": 1408.1090851584281,
+      "abs_error": 722.7074148415718,
+      "excess_transformer_error": 684.9931846681478,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 11
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 10
         },
         {
           "atom_index": 2,
-          "token_index": 2
+          "token_index": 9
         },
         {
           "atom_index": 3,
-          "token_index": 3
+          "token_index": 7
         },
         {
           "atom_index": 4,
@@ -1683,172 +1682,204 @@
         },
         {
           "atom_index": 5,
-          "token_index": 6
+          "token_index": 14
         },
         {
           "atom_index": 6,
-          "token_index": 7
+          "token_index": 0
         },
         {
           "atom_index": 7,
-          "token_index": 8
+          "token_index": 2
         },
         {
           "atom_index": 8,
-          "token_index": 9
+          "token_index": 3
+        }
+      ],
+      "ring_closure_jumps": [],
+      "contacts_3d": [
+        {
+          "atom_u": 5,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 3.682421361204296,
+          "contact_gap": 0.817578638795704,
+          "token_span": 11
+        },
+        {
+          "atom_u": 3,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.213556004672163,
+          "contact_gap": 0.28644399532783726,
+          "token_span": 4
+        },
+        {
+          "atom_u": 2,
+          "atom_v": 7,
+          "graph_hops": 4,
+          "distance_3d": 4.363247878426761,
+          "contact_gap": 0.13675212157323902,
+          "token_span": 7
+        }
+      ]
+    },
+    {
+      "mol_id": "qm9_c7h10o2:val:214",
+      "canonical_smiles": "CC#C[C@@H](C)COC=O",
+      "dataset": "qm9_c7h10o2",
+      "split": "val",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
+      "arch_pos_enc": "rope",
+      "arch_mode": "causal",
+      "target_name": "r2",
+      "y_true": 1998.9825,
+      "y_pred": 1288.8779656442748,
+      "abs_error": 710.1045343557253,
+      "excess_transformer_error": 657.1421294580917,
+      "score_column": "excess_transformer_error",
+      "score": null,
+      "error": null,
+      "atom_to_token": [
+        {
+          "atom_index": 0,
+          "token_index": 17
+        },
+        {
+          "atom_index": 1,
+          "token_index": 16
+        },
+        {
+          "atom_index": 2,
+          "token_index": 14
+        },
+        {
+          "atom_index": 3,
+          "token_index": 7
+        },
+        {
+          "atom_index": 4,
+          "token_index": 19
+        },
+        {
+          "atom_index": 5,
+          "token_index": 0
+        },
+        {
+          "atom_index": 6,
+          "token_index": 2
+        },
+        {
+          "atom_index": 7,
+          "token_index": 3
+        },
+        {
+          "atom_index": 8,
+          "token_index": 5
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
           "atom_u": 3,
+          "atom_v": 8,
+          "graph_hops": 4,
+          "distance_3d": 4.1757365726555395,
+          "contact_gap": 0.32426342734446045,
+          "token_span": 2
+        },
+        {
+          "atom_u": 1,
+          "atom_v": 6,
+          "graph_hops": 4,
+          "distance_3d": 4.39115185621004,
+          "contact_gap": 0.10884814378996044,
+          "token_span": 14
+        },
+        {
+          "atom_u": 4,
           "atom_v": 7,
           "graph_hops": 4,
-          "distance_3d": 4.349325323397491,
-          "contact_gap": 0.15067467660250866,
-          "token_span": 5
+          "distance_3d": 4.440516632167917,
+          "contact_gap": 0.05948336783208319,
+          "token_span": 16
         },
         {
-          "atom_u": 4,
-          "atom_v": 8,
+          "atom_u": 2,
+          "atom_v": 7,
           "graph_hops": 4,
-          "distance_3d": 4.423634451069921,
-          "contact_gap": 0.07636554893007919,
-          "token_span": 4
+          "distance_3d": 4.486944657896773,
+          "contact_gap": 0.013055342103227119,
+          "token_span": 11
         }
       ]
     },
     {
-      "mol_id": "qm9_scaffold:val:11594",
-      "canonical_smiles": "CCCCCCOC=O",
-      "dataset": "qm9_scaffold",
+      "mol_id": "qm9_c7h10o2:val:236",
+      "canonical_smiles": "CC(C)OCC#CC=O",
+      "dataset": "qm9_c7h10o2",
       "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
+      "tokenizer": "randomized",
+      "traversal": "randomized",
       "arch_pos_enc": "nope",
       "arch_mode": "causal",
       "target_name": "r2",
-      "y_true": 2803.5423,
-      "y_pred": 1317.8498669463013,
-      "abs_error": 1485.6924330536988,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
+      "y_true": 2290.7287,
+      "y_pred": 1399.5925766217028,
+      "abs_error": 891.1361233782973,
+      "excess_transformer_error": 646.3474999376831,
+      "score_column": "excess_transformer_error",
       "score": null,
       "error": null,
       "atom_to_token": [
         {
           "atom_index": 0,
-          "token_index": 0
+          "token_index": 12
         },
         {
           "atom_index": 1,
-          "token_index": 1
+          "token_index": 10
         },
         {
           "atom_index": 2,
-          "token_index": 2
+          "token_index": 14
         },
         {
           "atom_index": 3,
-          "token_index": 3
+          "token_index": 9
         },
         {
           "atom_index": 4,
-          "token_index": 4
+          "token_index": 0
         },
         {
           "atom_index": 5,
-          "token_index": 5
+          "token_index": 2
         },
         {
           "atom_index": 6,
-          "token_index": 6
+          "token_index": 4
         },
         {
           "atom_index": 7,
-          "token_index": 7
+          "token_index": 5
         },
         {
           "atom_index": 8,
-          "token_index": 9
+          "token_index": 7
         }
       ],
       "ring_closure_jumps": [],
       "contacts_3d": [
         {
-          "atom_u": 4,
-          "atom_v": 8,
+          "atom_u": 2,
+          "atom_v": 5,
           "graph_hops": 4,
-          "distance_3d": 3.6978276744290373,
-          "contact_gap": 0.8021723255709627,
-          "token_span": 5
-        }
-      ]
-    },
-    {
-      "mol_id": "qm9_scaffold:val:11485",
-      "canonical_smiles": "CCC#CCCCCO",
-      "dataset": "qm9_scaffold",
-      "split": "val",
-      "tokenizer": "adversarial",
-      "traversal": "adversarial",
-      "arch_pos_enc": "nope",
-      "arch_mode": "causal",
-      "target_name": "r2",
-      "y_true": 2957.2628,
-      "y_pred": 1473.8292324235872,
-      "abs_error": 1483.4335675764128,
-      "excess_transformer_error": null,
-      "score_column": "abs_error",
-      "score": null,
-      "error": null,
-      "atom_to_token": [
-        {
-          "atom_index": 0,
-          "token_index": 0
-        },
-        {
-          "atom_index": 1,
-          "token_index": 1
-        },
-        {
-          "atom_index": 2,
-          "token_index": 2
-        },
-        {
-          "atom_index": 3,
-          "token_index": 4
-        },
-        {
-          "atom_index": 4,
-          "token_index": 5
-        },
-        {
-          "atom_index": 5,
-          "token_index": 6
-        },
-        {
-          "atom_index": 6,
-          "token_index": 7
-        },
-        {
-          "atom_index": 7,
-          "token_index": 8
-        },
-        {
-          "atom_index": 8,
-          "token_index": 9
-        }
-      ],
-      "ring_closure_jumps": [],
-      "contacts_3d": [
-        {
-          "atom_u": 4,
-          "atom_v": 8,
-          "graph_hops": 4,
-          "distance_3d": 4.485599121994175,
-          "contact_gap": 0.01440087800582468,
-          "token_span": 4
+          "distance_3d": 4.494247057257758,
+          "contact_gap": 0.005752942742241807,
+          "token_span": 12
         }
       ]
     }

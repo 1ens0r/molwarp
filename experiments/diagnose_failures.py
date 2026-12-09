@@ -14,11 +14,17 @@ Scientific contract
   :func:`molwarp.measure.compute_distortion`; the deterministic 3D conformer
   ensemble is shared across tokenizers and keyed by canonical isomeric SMILES.
 * Every correlation is reported both raw and *partial*: residualized OLS after
-  controlling for ``seq_len``, ``fertility``, ``n_heavy_atoms`` and the matched
-  ``xgboost_abs_error`` baseline.  Constant / all-NaN controls are dropped
-  cleanly before the regression.
+  controlling for ``seq_len``, ``fertility`` and ``n_heavy_atoms``.  Constant /
+  all-NaN controls are dropped cleanly before the regression.
 * ``excess_transformer_error = abs_error - xgboost_abs_error`` is defined only
-  where a matched XGBoost baseline exists; it is ``NaN`` otherwise.
+  where a matched XGBoost baseline exists; it is ``NaN`` otherwise.  The
+  XGBoost baseline rows are detected from the ``source_file`` name (e.g.
+  ``preds_..._classical_xgb__s*.parquet``) as well as from ``tokenizer`` /
+  ``arch_mode`` because the classical baseline carries the canonical tokenizer
+  and causal/rope metadata of the Transformer run it is compared against.
+* Within each ``(dataset, target_name)`` group the errors are additionally
+  z-standardized (``abs_error_z``, ``excess_transformer_error_z``) so that
+  magnitudes across very different target units never drown each other out.
 
 Run ``python experiments/diagnose_failures.py --results-dir experiments/results``.
 """
@@ -62,8 +68,39 @@ CONTROL_COLUMNS: tuple[str, ...] = (
     "seq_len",
     "fertility",
     "n_heavy_atoms",
-    "xgboost_abs_error",
 )
+
+# Within-target z-standardized error targets.  Standardizing across non-XGBoost
+# rows *within* each (dataset, target_name) group keeps the very different unit
+# scales (Bohr^2 for r2, Ha for gap, Debye for mu, Ha for u0) from dominating
+# pooled analyses.
+Z_TARGET_COLUMNS: tuple[str, ...] = (
+    "abs_error_z",
+    "excess_transformer_error_z",
+)
+
+POOLED_TARGET_COLUMNS: tuple[str, ...] = (
+    "abs_error",
+    "excess_transformer_error",
+    "bits_per_heavy_atom",
+    *Z_TARGET_COLUMNS,
+)
+
+PER_TARGET_NAMES: tuple[str, ...] = ("gap", "mu", "r2", "u0")
+
+PER_DATASET_NAMES: tuple[str, ...] = ("qm9_c7h10o2", "qm9_scaffold")
+
+PER_ARCH_NAMES: tuple[tuple[str, str], ...] = (
+    ("rope", "causal"),
+    ("rope", "mlm"),
+    ("nope", "causal"),
+    ("nope", "mlm"),
+)
+
+# Cap on the bootstrap resample size.  Point estimates always use every
+# matched row; when a scope is much larger than this we bootstrap a resample of
+# this size so the audit stays fast without changing the estimand.
+DEFAULT_BOOTSTRAP_MAX_N = 20000
 
 # Numeric distortion features used in the correlation sweep.
 DISTORTION_METRICS: tuple[str, ...] = (
@@ -174,7 +211,61 @@ def _is_xgb_row(df: pd.DataFrame) -> pd.Series:
     mode = df.get("arch_mode", pd.Series([""] * len(df), index=df.index))
     token_lower = tokenizer.astype(str).str.lower()
     mode_lower = mode.astype(str).str.lower()
-    return mode_lower.eq("xgb") | token_lower.isin(XGB_TOKENIZER_NAMES)
+    flags = mode_lower.eq("xgb") | token_lower.isin(XGB_TOKENIZER_NAMES)
+
+    # The classical XGBoost baseline is written with Transformer metadata
+    # (tokenizer="canonical_smiles", arch_pos_enc="rope", arch_mode="causal"),
+    # so tokenizer/mode alone cannot identify it.  The artifact filename is the
+    # reliable signal: preds_<dataset>__classical_xgb__s<seed>.parquet.
+    if "source_file" in df.columns:
+        source = df["source_file"].astype(str).str.lower()
+        flags = flags | source.str.contains("classical_xgb", regex=False)
+        flags = flags | source.str.contains("__xgb__", regex=False)
+    if "task" in df.columns:
+        task = df["task"].astype(str).str.lower()
+        flags = flags | task.eq("classical_xgb")
+    return flags.fillna(False).astype(bool)
+
+
+def _add_within_target_z_columns(preds: pd.DataFrame) -> pd.DataFrame:
+    """Add within-(dataset, target_name) z-scores for the error magnitudes.
+
+    Standardization uses only non-XGBoost rows and is safe against zero or
+    non-finite standard deviations (those rows get ``NaN``).
+    """
+
+    if preds.empty:
+        return preds.copy()
+
+    df = preds.copy()
+    is_xgb = _is_xgb_row(df)
+    group_columns = [c for c in ("dataset", "target_name") if c in df.columns]
+
+    for source, out_column in (
+        ("abs_error", "abs_error_z"),
+        ("excess_transformer_error", "excess_transformer_error_z"),
+    ):
+        if source not in df.columns:
+            df[out_column] = np.nan
+            continue
+        values = pd.to_numeric(df[source], errors="coerce")
+        z = pd.Series(np.nan, index=df.index, dtype=float)
+        transformer = ~is_xgb
+        if group_columns and transformer.any():
+            work = pd.DataFrame(
+                {
+                    **{column: df[column] for column in group_columns},
+                    "_value": values,
+                }
+            ).loc[transformer]
+            grouped = work.groupby(group_columns, dropna=False)["_value"]
+            mean = grouped.transform("mean")
+            std = grouped.transform("std")
+            standardized = (work["_value"] - mean) / std.to_numpy()
+            standardized = standardized.where(std.to_numpy() > 0)
+            z.loc[work.index] = standardized.to_numpy()
+        df[out_column] = z
+    return df
 
 
 def _span_bin(span: float | None) -> str:
@@ -526,6 +617,34 @@ def compute_distortion_features(
     return features
 
 
+def _prioritized_molecules(work: pd.DataFrame) -> list[str]:
+    """Deterministically order molecules, prioritizing ``qm9_c7h10o2`` first.
+
+    This guarantees the small C7H10O2 validation set is always fully covered
+    by distortion features before the (much larger) scaffold split consumes the
+    ``max_mols_distortion`` budget.  Ties / remaining molecules are ordered by
+    canonical SMILES so the selection is reproducible.
+    """
+
+    if "canonical_smiles" not in work.columns:
+        return []
+    columns = ["canonical_smiles"]
+    if "dataset" in work.columns:
+        columns.append("dataset")
+    mols = work.loc[:, columns].drop_duplicates()
+    mols["canonical_smiles"] = mols["canonical_smiles"].astype(str)
+    if "dataset" in mols.columns:
+        dataset = mols["dataset"].astype(str).str.lower()
+        is_c7 = dataset.str.contains("c7h10o2", regex=False)
+        priority = mols.assign(_p=np.where(is_c7, 0, 1)).groupby(
+            "canonical_smiles", sort=False
+        )["_p"].min()
+        ordered = sorted(priority.index, key=lambda smiles: (int(priority[smiles]), smiles))
+    else:
+        ordered = sorted(mols["canonical_smiles"].unique())
+    return ordered
+
+
 def attach_distortion_features(
     preds: pd.DataFrame,
     *,
@@ -549,7 +668,8 @@ def attach_distortion_features(
 
     unique_mols = list(pd.unique(work["canonical_smiles"].dropna()))
     if max_mols_distortion and max_mols_distortion > 0:
-        allowed = set(unique_mols[: int(max_mols_distortion)])
+        ordered = _prioritized_molecules(work)
+        allowed = set(ordered[: int(max_mols_distortion)])
     else:
         allowed = set(unique_mols)
     subset = work[work["canonical_smiles"].isin(allowed)]
@@ -604,33 +724,55 @@ def attach_distortion_features(
 
 
 def attach_xgboost_baseline(preds: pd.DataFrame) -> pd.DataFrame:
-    """Join matched XGBoost errors and derive excess Transformer error."""
+    """Join matched XGBoost errors and derive excess Transformer error.
+
+    The join prefers ``["mol_id", "dataset", "target_name"]`` and falls back to
+    ``["canonical_smiles", "dataset", "target_name"]`` for artifacts whose
+    molecule identifiers do not line up.  XGBoost baseline rows are flagged via
+    ``is_xgboost_baseline`` and never receive an excess error themselves.
+    """
 
     df = preds.copy()
     is_xgb = _is_xgb_row(df)
     df["is_xgboost_baseline"] = is_xgb
 
-    key = ["mol_id", "dataset", "target_name"]
-    if is_xgb.any() and all(column in df.columns for column in key):
-        baseline = df.loc[is_xgb]
-        lookup = (
-            baseline.groupby(key, dropna=False)["abs_error"]
-            .mean()
-            .rename("xgboost_abs_error")
-            .reset_index()
+    if "xgboost_abs_error" in df.columns:
+        df["xgboost_abs_error"] = pd.to_numeric(
+            df["xgboost_abs_error"], errors="coerce"
         )
-        df = df.merge(lookup, on=key, how="left")
-    elif "xgboost_abs_error" not in df.columns:
+    else:
         df["xgboost_abs_error"] = np.nan
 
-    df["xgboost_abs_error"] = pd.to_numeric(
-        df["xgboost_abs_error"], errors="coerce"
-    )
-    df["excess_transformer_error"] = np.where(
-        df["is_xgboost_baseline"],
-        np.nan,
-        pd.to_numeric(df["abs_error"], errors="coerce") - df["xgboost_abs_error"],
-    )
+    primary_key = ["mol_id", "dataset", "target_name"]
+    fallback_key = ["canonical_smiles", "dataset", "target_name"]
+
+    if is_xgb.any():
+        baseline = df.loc[is_xgb].copy()
+        baseline["abs_error"] = pd.to_numeric(
+            baseline["abs_error"], errors="coerce"
+        )
+        fill = pd.Series(np.nan, index=df.index, dtype=float)
+        for keys in (primary_key, fallback_key):
+            if not all(column in df.columns for column in keys):
+                continue
+            if not all(column in baseline.columns for column in keys):
+                continue
+            lookup = (
+                baseline.groupby(keys, dropna=False)["abs_error"]
+                .mean()
+                .rename("_xgb_fill")
+                .reset_index()
+            )
+            joined = df[keys].merge(lookup, on=keys, how="left", sort=False)
+            joined.index = df.index
+            fill = fill.where(fill.notna(), joined["_xgb_fill"].to_numpy())
+        df["xgboost_abs_error"] = df["xgboost_abs_error"].where(
+            df["xgboost_abs_error"].notna(), fill
+        )
+
+    abs_error = pd.to_numeric(df["abs_error"], errors="coerce")
+    excess = abs_error - df["xgboost_abs_error"]
+    df["excess_transformer_error"] = excess.where(~df["is_xgboost_baseline"], np.nan)
     return df
 
 
@@ -727,6 +869,33 @@ def partial_correlation_stats(
     return result
 
 
+def _partial_correlation_fast(
+    y: np.ndarray,
+    x: np.ndarray,
+    controls: np.ndarray | None,
+) -> float:
+    """Residualize ``y`` and ``x`` on ``[1, controls]`` and correlate leftovers."""
+
+    n = y.size
+    if n < 3:
+        return float("nan")
+    if controls is not None and controls.size:
+        design = np.column_stack([np.ones(n), controls])
+    else:
+        design = np.ones((n, 1))
+    stacked = np.column_stack([y, x])
+    try:
+        beta = np.linalg.solve(design.T @ design, design.T @ stacked)
+        residuals = stacked - design @ beta
+    except np.linalg.LinAlgError:  # pragma: no cover - singular controls
+        residuals = np.column_stack(
+            [_residualize(y, design), _residualize(x, design)]
+        )
+    if np.ptp(residuals[:, 0]) == 0 or np.ptp(residuals[:, 1]) == 0:
+        return float("nan")
+    return _safe_float(np.corrcoef(residuals[:, 0], residuals[:, 1])[0, 1])
+
+
 def _bootstrap_ci(
     y: np.ndarray,
     x: np.ndarray,
@@ -734,6 +903,7 @@ def _bootstrap_ci(
     *,
     n_bootstrap: int,
     rng: np.random.Generator,
+    max_n: int = DEFAULT_BOOTSTRAP_MAX_N,
 ) -> dict[str, tuple[float, float]]:
     keys = ("raw_spearman", "raw_pearson", "partial_correlation", "partial_r2")
     if n_bootstrap <= 0 or y.size < 4:
@@ -741,13 +911,28 @@ def _bootstrap_ci(
 
     draws: dict[str, list[float]] = {key: [] for key in keys}
     n = y.size
+    sample_size = int(min(n, max_n)) if max_n and max_n > 0 else n
+    stats = _import_scipy_stats()
     for _ in range(int(n_bootstrap)):
-        idx = rng.integers(0, n, size=n)
-        sample = partial_correlation_stats(
-            y[idx], x[idx], controls[idx] if controls is not None else None
-        )
-        for key in keys:
-            draws[key].append(sample[key])
+        idx = rng.integers(0, n, size=sample_size)
+        ys = y[idx]
+        xs = x[idx]
+        cs = controls[idx] if controls is not None and controls.size else None
+        partial = _partial_correlation_fast(ys, xs, cs)
+        draws["partial_correlation"].append(partial)
+        draws["partial_r2"].append(partial * partial if math.isfinite(partial) else float("nan"))
+        draws["raw_pearson"].append(_safe_pearson(ys, xs))
+        if stats is not None:
+            try:
+                draws["raw_spearman"].append(
+                    _safe_float(stats.spearmanr(ys, xs).statistic)
+                )
+            except Exception:  # noqa: BLE001
+                draws["raw_spearman"].append(float("nan"))
+        else:  # pragma: no cover - scipy is a project dependency
+            ry = pd.Series(ys).rank().to_numpy()
+            rx = pd.Series(xs).rank().to_numpy()
+            draws["raw_spearman"].append(_safe_pearson(ry, rx))
 
     intervals: dict[str, tuple[float, float]] = {}
     for key, values in draws.items():
@@ -768,8 +953,24 @@ def compute_partial_correlations(
     *,
     n_bootstrap: int = DEFAULT_N_BOOTSTRAP,
     seed: int = 0,
+    bootstrap_max_n: int = DEFAULT_BOOTSTRAP_MAX_N,
 ) -> pd.DataFrame:
-    """Raw + partial correlation sweep with bootstrap CIs and per-seed rows."""
+    """Raw + partial correlation sweep with bootstrap CIs and per-seed rows.
+
+    The sweep covers:
+
+    * pooled raw targets (``abs_error``, ``excess_transformer_error``,
+      ``bits_per_heavy_atom``) plus pooled within-target z-standardized targets
+      (``abs_error_z``, ``excess_transformer_error_z``) and per-seed subsets;
+    * per-target scopes (``target_name=gap``, ``mu``, ``r2``, ``u0``) for the
+      raw ``abs_error`` and ``excess_transformer_error`` targets;
+    * per-dataset (``dataset=qm9_c7h10o2``, ``dataset=qm9_scaffold``) and
+      per-architecture (``arch=rope__causal``, ...) scopes on the z-standardized
+      targets.
+
+    All scopes control for ``seq_len``, ``fertility`` and ``n_heavy_atoms``
+    (constant / all-NaN controls are dropped per scope).
+    """
 
     columns = [
         "target",
@@ -798,26 +999,57 @@ def compute_partial_correlations(
     if analysis.empty:
         return pd.DataFrame(columns=columns)
 
-    controls = _usable_controls(analysis, CONTROL_COLUMNS)
     rng = np.random.default_rng(int(seed))
 
-    scopes: list[tuple[str, pd.DataFrame]] = [("all", analysis)]
+    scopes: list[tuple[str, pd.DataFrame, tuple[str, ...]]] = [
+        ("all", analysis, POOLED_TARGET_COLUMNS)
+    ]
     if "seed" in analysis.columns:
         for seed_value, sub in analysis.groupby("seed", dropna=True):
             if len(sub) >= 3:
-                scopes.append((f"seed={int(seed_value)}", sub))
+                scopes.append(
+                    (f"seed={int(seed_value)}", sub, POOLED_TARGET_COLUMNS)
+                )
+    if "target_name" in analysis.columns:
+        target_values = analysis["target_name"].astype(str)
+        for name in PER_TARGET_NAMES:
+            sub = analysis.loc[target_values == name]
+            if len(sub) >= 3:
+                scopes.append(
+                    (
+                        f"target_name={name}",
+                        sub,
+                        ("abs_error", "excess_transformer_error"),
+                    )
+                )
+    if "dataset" in analysis.columns:
+        dataset_values = analysis["dataset"].astype(str)
+        for name in PER_DATASET_NAMES:
+            sub = analysis.loc[dataset_values == name]
+            if len(sub) >= 3:
+                scopes.append((f"dataset={name}", sub, Z_TARGET_COLUMNS))
+    if {"arch_pos_enc", "arch_mode"}.issubset(analysis.columns):
+        pe_values = analysis["arch_pos_enc"].astype(str).str.lower()
+        mode_values = analysis["arch_mode"].astype(str).str.lower()
+        for pos_enc, mode in PER_ARCH_NAMES:
+            sub = analysis.loc[(pe_values == pos_enc) & (mode_values == mode)]
+            if len(sub) >= 3:
+                scopes.append(
+                    (f"arch={pos_enc}__{mode}", sub, Z_TARGET_COLUMNS)
+                )
 
     rows: list[dict[str, Any]] = []
-    for scope, sub in scopes:
-        for target in TARGET_COLUMNS:
+    for scope, sub, targets in scopes:
+        controls = _usable_controls(sub, CONTROL_COLUMNS)
+        ctrl = _control_matrix(sub, controls)
+        for target in targets:
             if target not in sub.columns:
                 continue
+            y = pd.to_numeric(sub[target], errors="coerce").to_numpy(dtype=float)
             for metric in DISTORTION_METRICS:
                 if metric not in sub.columns:
                     continue
-                y = pd.to_numeric(sub[target], errors="coerce").to_numpy(dtype=float)
                 x = pd.to_numeric(sub[metric], errors="coerce").to_numpy(dtype=float)
-                ctrl = _control_matrix(sub, controls)
                 stats = partial_correlation_stats(y, x, ctrl)
 
                 mask = np.isfinite(y) & np.isfinite(x)
@@ -833,6 +1065,7 @@ def compute_partial_correlations(
                     ctrl_f if ctrl.size else None,
                     n_bootstrap=n_bootstrap,
                     rng=rng,
+                    max_n=bootstrap_max_n,
                 )
                 rows.append(
                     {
@@ -1388,6 +1621,41 @@ def build_stage3_input(df: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+def _top_partial_table(
+    partial: pd.DataFrame,
+    target: str,
+    scope: str,
+    *,
+    limit: int = 10,
+) -> list[str]:
+    header = [
+        "| metric | partial ρ | 95% CI | partial R² | n |",
+        "|--------|-----------|--------|-----------|---|",
+    ]
+    if partial.empty:
+        return header + ["| — | — | — | — | — |"]
+    subset = partial.loc[
+        (partial["target"] == target) & (partial["scope"] == scope)
+    ].copy()
+    subset["_abs"] = subset["partial_correlation"].abs()
+    subset = subset.dropna(subset=["_abs"]).sort_values("_abs", ascending=False)
+    if subset.empty:
+        return header + ["| — | — | — | — | — |"]
+    lines = list(header)
+    for row in subset.head(limit).itertuples(index=False):
+        lines.append(
+            "| {metric} | {pc:.3f} | [{lo:.3f}, {hi:.3f}] | {r2:.3f} | {n} |".format(
+                metric=row.metric,
+                pc=row.partial_correlation,
+                lo=row.partial_correlation_lo,
+                hi=row.partial_correlation_hi,
+                r2=row.partial_r2,
+                n=row.n,
+            )
+        )
+    return lines
+
+
 def _write_summary(
     path: Path,
     *,
@@ -1408,30 +1676,60 @@ def _write_summary(
         + (", ".join(f"`{c}`" for c in controls) if controls else "none"),
         f"- worst-case ranking score: `{worst_score}`",
         "",
-        "## Top confound-controlled partial correlations (`abs_error`)",
+        "## Top confound-controlled partial correlations — `abs_error_z` (pooled, within-target standardized)",
         "",
-        "| metric | partial ρ | 95% CI | partial R² | n |",
-        "|--------|-----------|--------|-----------|---|",
     ]
-    if not partial.empty:
-        subset = partial.loc[
-            (partial["target"] == "abs_error") & (partial["scope"] == "all")
-        ].copy()
-        subset["_abs"] = subset["partial_correlation"].abs()
-        subset = subset.dropna(subset=["_abs"]).sort_values("_abs", ascending=False)
-        for row in subset.head(10).itertuples(index=False):
+    lines.extend(_top_partial_table(partial, "abs_error_z", "all"))
+    lines.extend(
+        [
+            "",
+            "## Top confound-controlled partial correlations — `excess_transformer_error_z` (pooled)",
+            "",
+        ]
+    )
+    lines.extend(_top_partial_table(partial, "excess_transformer_error_z", "all"))
+    lines.extend(
+        [
+            "",
+            "## Per-target highlights (`abs_error` / `excess_transformer_error`)",
+            "",
+        ]
+    )
+    for target_name in PER_TARGET_NAMES:
+        for target in ("abs_error", "excess_transformer_error"):
+            subset = partial.loc[
+                (partial["target"] == target)
+                & (partial["scope"] == f"target_name={target_name}")
+            ].copy()
+            subset["_abs"] = subset["partial_correlation"].abs()
+            subset = subset.dropna(subset=["_abs"]).sort_values(
+                "_abs", ascending=False
+            )
+            if subset.empty:
+                continue
+            best = subset.iloc[0]
             lines.append(
-                "| {metric} | {pc:.3f} | [{lo:.3f}, {hi:.3f}] | {r2:.3f} | {n} |".format(
-                    metric=row.metric,
-                    pc=row.partial_correlation,
-                    lo=row.partial_correlation_lo,
-                    hi=row.partial_correlation_hi,
-                    r2=row.partial_r2,
-                    n=row.n,
+                "- `target_name={name}` / `{target}`: strongest metric `{metric}` "
+                "partial ρ = {pc:.3f} [{lo:.3f}, {hi:.3f}], partial R² = {r2:.3f}, "
+                "n = {n}".format(
+                    name=target_name,
+                    target=target,
+                    metric=best["metric"],
+                    pc=best["partial_correlation"],
+                    lo=best["partial_correlation_lo"],
+                    hi=best["partial_correlation_hi"],
+                    r2=best["partial_r2"],
+                    n=int(best["n"]),
                 )
             )
-    else:
-        lines.append("| — | — | — | — | — |")
+    lines.extend(
+        [
+            "",
+            "## Top confound-controlled partial correlations — `abs_error` (legacy pooled view)",
+            "",
+        ]
+    )
+    lines.extend(_top_partial_table(partial, "abs_error", "all"))
 
     lines.extend(["", "## Artifacts", ""])
     for name, out_path in outputs.items():
@@ -1485,6 +1783,7 @@ def run_diagnostics(
 
     conformer_cache: dict[Any, Any] = {}
     preds = attach_xgboost_baseline(preds)
+    preds = _add_within_target_z_columns(preds)
     preds = attach_distortion_features(
         preds,
         max_mols_distortion=max_mols_distortion,

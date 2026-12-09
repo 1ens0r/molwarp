@@ -55,10 +55,6 @@ metrics_qm9_scaffold__qm9_intensive__rcm__nope__causal__10m__s0.json,qm9_intensi
 metrics_qm9_scaffold__qm9_intensive__rcm__nope__mlm__10m__s0.json,qm9_intensive,,rcm,nope,mlm,26.95361842105263,4979392833096.0,47.29028749451052
 metrics_qm9_scaffold__qm9_intensive__rcm__rope__causal__10m__s0.json,qm9_intensive,,rcm,rope,causal,26.95361842105263,4979392833096.0,53.09920035511933
 metrics_qm9_scaffold__qm9_intensive__rcm__rope__mlm__10m__s0.json,qm9_intensive,,rcm,rope,mlm,26.95361842105263,4979392833096.0,48.38261784852766
-metrics_smoke__qm9_c7h10o2__classical_xgb__10m.json,classical_xgb,,canonical_smiles,rope,causal,0.0,0.0,26.166162597295514
-metrics_smoke__qm9_c7h10o2__qm9_intensive__canonical__rope__causal__10m.json,qm9_intensive,,canonical,rope,causal,26.0625,25313023128.0,51.55848940869032
-metrics_smoke__qm9_c7h10o2__qm9_intensive__rcm__nope__mlm__10m.json,qm9_intensive,,rcm,nope,mlm,26.125,25374687792.0,50.02550501950724
-metrics_smoke__zinc250k__causal_lm__canonical__rope__causal__10m.json,causal_lm,,canonical,rope,causal,36.8125,35654810880.0,7.8716299788594135
 qm9_c7h10o2__classical_xgb__s0.json,classical_xgb,,canonical_smiles,rope,causal,0.0,0.0,12.064796882720888
 qm9_c7h10o2__classical_xgb__s1.json,classical_xgb,,canonical_smiles,rope,causal,0.0,0.0,12.714409578341533
 qm9_c7h10o2__classical_xgb__s2.json,classical_xgb,,canonical_smiles,rope,causal,0.0,0.0,12.601320718755147
@@ -103,7 +99,3 @@ qm9_scaffold__qm9_intensive__rcm__nope__causal__10m__s0.json,qm9_intensive,,rcm,
 qm9_scaffold__qm9_intensive__rcm__nope__mlm__10m__s0.json,qm9_intensive,,rcm,nope,mlm,26.95361842105263,4979392833096.0,47.29028749451052
 qm9_scaffold__qm9_intensive__rcm__rope__causal__10m__s0.json,qm9_intensive,,rcm,rope,causal,26.95361842105263,4979392833096.0,53.09920035511933
 qm9_scaffold__qm9_intensive__rcm__rope__mlm__10m__s0.json,qm9_intensive,,rcm,rope,mlm,26.95361842105263,4979392833096.0,48.38261784852766
-smoke__qm9_c7h10o2__classical_xgb__10m.json,classical_xgb,,canonical_smiles,rope,causal,0.0,0.0,26.166162597295514
-smoke__qm9_c7h10o2__qm9_intensive__canonical__rope__causal__10m.json,qm9_intensive,,canonical,rope,causal,26.0625,25313023128.0,51.55848940869032
-smoke__qm9_c7h10o2__qm9_intensive__rcm__nope__mlm__10m.json,qm9_intensive,,rcm,nope,mlm,26.125,25374687792.0,50.02550501950724
-smoke__zinc250k__causal_lm__canonical__rope__causal__10m.json,causal_lm,,canonical,rope,causal,36.8125,35654810880.0,7.8716299788594135
