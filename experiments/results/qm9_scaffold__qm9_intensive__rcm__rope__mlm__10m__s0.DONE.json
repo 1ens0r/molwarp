@@ -1,0 +1,11 @@
+{
+  "status": "complete",
+  "run_name": "qm9_scaffold__qm9_intensive__rcm__rope__mlm__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_scaffold__qm9_intensive__rcm__rope__mlm__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_scaffold__qm9_intensive__rcm__rope__mlm__10m__s0.json",
+  "total_train_flops": 4979392833096.0,
+  "tokens_seen": 81939,
+  "peak_vram_mb": 273.28076171875,
+  "wall_sec": 158.8682291507721,
+  "timestamp": "2026-12-09T18:58:51"
+}

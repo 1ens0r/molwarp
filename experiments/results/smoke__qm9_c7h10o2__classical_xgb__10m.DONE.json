@@ -1,0 +1,11 @@
+{
+  "status": "complete",
+  "run_name": "smoke__qm9_c7h10o2__classical_xgb__10m",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_smoke__qm9_c7h10o2__classical_xgb__10m.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_smoke__qm9_c7h10o2__classical_xgb__10m.json",
+  "total_train_flops": 0.0,
+  "tokens_seen": 6058,
+  "peak_vram_mb": 0.0,
+  "wall_sec": 9.387115955352783,
+  "timestamp": "2026-12-09T18:34:05"
+}
