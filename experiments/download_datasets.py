@@ -850,6 +850,33 @@ def _select(records: Sequence[dict], assignment: Sequence[int], split: int) -> l
     return sorted(selected, key=lambda record: int(record["mol_id"]))
 
 
+def _normalize_leakage_value(value: object) -> str:
+    """Return a canonical non-empty identifier or ``""`` for missing values.
+
+    Guards against ``NaN``/``None``/``NA`` being stringified to ``"nan"``/
+    ``"None"`` and then colliding across splits (a false-positive leak).
+    """
+
+    if value is None:
+        return ""
+    try:
+        if pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    text = str(value).strip()
+    if text.lower() in {"", "nan", "none", "null", "<na>", "nat"}:
+        return ""
+    return text
+
+
+def _resolve_relative(data_dir: Path, relative: str) -> Path:
+    """Join a manifest-relative path, tolerating ``/`` or ``\\`` separators."""
+
+    parts = [part for part in str(relative).replace("\\", "/").split("/") if part]
+    return Path(data_dir).joinpath(*parts)
+
+
 def split_leakage(
     splits: dict[str, Sequence[dict]],
     fields: Sequence[str] = ("canonical_smiles", "inchikey", "scaffold"),
@@ -860,10 +887,10 @@ def split_leakage(
         value_sets = {}
         for name in SPLIT_NAMES:
             values = {
-                str(record.get(field, ""))
+                _normalize_leakage_value(record.get(field, ""))
                 for record in splits.get(name, [])
-                if str(record.get(field, "")) != ""
             }
+            values.discard("")
             value_sets[name] = values
         for first_index, first in enumerate(SPLIT_NAMES):
             for second in SPLIT_NAMES[first_index + 1 :]:
@@ -1641,7 +1668,7 @@ def _write_conformers(
     produced.append(path)
     attempted = generated + failed
     return {
-        "file": str(path.relative_to(config.data_dir)),
+        "file": path.relative_to(config.data_dir).as_posix(),
         "conformers_per_molecule": n_confs,
         "generated": generated,
         "skipped_cached": skipped,
@@ -1684,9 +1711,9 @@ def _collect_sha(config: DatasetConfig, produced: Sequence[Path]) -> dict[str, s
     for path in produced:
         path = Path(path)
         try:
-            relative = str(path.relative_to(config.data_dir))
+            relative = path.relative_to(config.data_dir).as_posix()
         except ValueError:
-            relative = str(path)
+            relative = Path(path).as_posix()
         result[relative] = sha256_file(path)
     return dict(sorted(result.items()))
 
@@ -1777,9 +1804,9 @@ def run(config: DatasetConfig) -> dict:
     for name, entry in datasets.items():
         for split_name, split in entry.get("splits", {}).items():
             files_map = split["files"]
-            train = _read_records_from_parquet(config.data_dir / files_map["train"])
-            val = _read_records_from_parquet(config.data_dir / files_map["val"])
-            test = _read_records_from_parquet(config.data_dir / files_map["test"])
+            train = _read_records_from_parquet(_resolve_relative(config.data_dir, files_map["train"]))
+            val = _read_records_from_parquet(_resolve_relative(config.data_dir, files_map["val"]))
+            test = _read_records_from_parquet(_resolve_relative(config.data_dir, files_map["test"]))
             assert_zero_leakage(
                 {"train": train, "val": val, "test": test},
                 split.get("leakage_fields", ["canonical_smiles", "inchikey"]),
@@ -1813,7 +1840,7 @@ def verify_only(config: DatasetConfig) -> dict:
     digest_errors: list[str] = []
     files = manifest.get("files", {})
     for relative, expected in files.items():
-        path = config.data_dir / relative
+        path = _resolve_relative(config.data_dir, relative)
         if not path.exists():
             digest_errors.append(f"missing: {relative}")
             continue
@@ -1828,7 +1855,9 @@ def verify_only(config: DatasetConfig) -> dict:
         for split_name, split in entry.get("splits", {}).items():
             files_map = split["files"]
             splits = {
-                split_key: _read_records_from_parquet(config.data_dir / relative)
+                split_key: _read_records_from_parquet(
+                    _resolve_relative(config.data_dir, relative)
+                )
                 for split_key, relative in files_map.items()
             }
             overlaps = assert_zero_leakage(

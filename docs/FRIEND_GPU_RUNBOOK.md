@@ -30,11 +30,17 @@ git pull
 
 ## 1. Environment + CUDA check
 
+> **RTX 4050 / CUDA 12.4 wheel pin.** For maximum stability on the 6 GB RTX
+> 4050, install the exact CUDA 12.4 wheel below
+> (`torch==2.6.0+cu124` from `--index-url https://download.pytorch.org/whl/cu124`).
+> Pinning avoids a resolver upgrading to a newer/different CUDA build that may
+> not match the installed NVIDIA driver.
+
 **Linux / WSL2**
 
 ```bash
 uv sync
-uv pip install torch --index-url https://download.pytorch.org/whl/cu124
+uv pip install "torch==2.6.0+cu124" --index-url https://download.pytorch.org/whl/cu124
 uv run --no-sync python -c "import torch; print(torch.__version__); assert torch.cuda.is_available(), 'CUDA not available'; print(torch.cuda.get_device_name(0)); print(round(torch.cuda.get_device_properties(0).total_memory/1024**2), 'MiB')"
 ```
 
@@ -42,12 +48,12 @@ uv run --no-sync python -c "import torch; print(torch.__version__); assert torch
 
 ```powershell
 uv sync
-uv pip install torch --index-url https://download.pytorch.org/whl/cu124
+uv pip install "torch==2.6.0+cu124" --index-url https://download.pytorch.org/whl/cu124
 uv run --no-sync python -c "import torch; print(torch.__version__); assert torch.cuda.is_available(), 'CUDA not available'; print(torch.cuda.get_device_name(0)); print(round(torch.cuda.get_device_properties(0).total_memory/1024**2), 'MiB')"
 ```
 
-Expected: `True` and the RTX 4050 device name with ~6000 MiB. If not, update
-the NVIDIA driver / reboot before continuing.
+Expected: `2.6.0+cu124`, `True`, and the RTX 4050 device name with ~6000 MiB.
+If not, update the NVIDIA driver / reboot before continuing.
 
 Optional safety check (runs a 2-step worst-case VRAM stress test and must stay
 under 4.5 GB):

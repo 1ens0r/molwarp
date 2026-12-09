@@ -317,6 +317,162 @@ def test_usable_controls_drops_constant_and_all_nan() -> None:
     assert controls == ["seq_len", "n_heavy_atoms"]
 
 
+def test_is_xgb_row_detects_source_file_and_task() -> None:
+    df = pd.DataFrame(
+        {
+            "tokenizer": ["canonical_smiles", "canonical", "canonical"],
+            "arch_mode": ["causal", "causal", "causal"],
+            "source_file": [
+                "preds_qm9_c7h10o2__classical_xgb__s0.parquet",
+                "preds_qm9_c7h10o2__qm9_intensive__canonical__rope__causal__10m__s0.parquet",
+                "preds_foo__xgb__s0.parquet",
+            ],
+            "task": ["", "", ""],
+        }
+    )
+    flags = diagnose_failures._is_xgb_row(df).tolist()
+    assert flags == [True, False, True]
+
+    # A ``task`` column also identifies the classical baseline when present.
+    df_task = df.copy()
+    df_task["source_file"] = "preds_part0.parquet"
+    df_task["task"] = ["classical_xgb", "qm9_intensive", ""]
+    assert diagnose_failures._is_xgb_row(df_task).tolist() == [True, False, False]
+
+
+def test_attach_xgboost_baseline_join_and_excess() -> None:
+    rows = []
+    for mol_id, smiles, xgb_error, tf_error in (
+        ("m0", "CCO", 0.10, 0.30),
+        ("m1", "CCC", 0.20, 0.50),
+    ):
+        rows.append(
+            {
+                "mol_id": mol_id,
+                "canonical_smiles": smiles,
+                "dataset": "qm9_c7h10o2",
+                "target_name": "gap",
+                "abs_error": xgb_error,
+                "tokenizer": "canonical_smiles",
+                "arch_mode": "causal",
+                "arch_pos_enc": "rope",
+                "source_file": f"preds_qm9_c7h10o2__classical_xgb__s0.parquet",
+            }
+        )
+        rows.append(
+            {
+                "mol_id": mol_id,
+                "canonical_smiles": smiles,
+                "dataset": "qm9_c7h10o2",
+                "target_name": "gap",
+                "abs_error": tf_error,
+                "tokenizer": "canonical",
+                "arch_mode": "causal",
+                "arch_pos_enc": "rope",
+                "source_file": "preds_qm9_c7h10o2__qm9_intensive__canonical__rope__causal__10m__s0.parquet",
+            }
+        )
+    result = diagnose_failures.attach_xgboost_baseline(pd.DataFrame(rows))
+
+    baseline = result[result["is_xgboost_baseline"]]
+    transformer = result[~result["is_xgboost_baseline"]]
+    assert baseline["excess_transformer_error"].isna().all()
+    assert transformer["xgboost_abs_error"].notna().all()
+    assert np.allclose(
+        transformer.sort_values("mol_id")["excess_transformer_error"].to_numpy(),
+        np.array([0.30 - 0.10, 0.50 - 0.20]),
+    )
+
+
+def test_attach_xgboost_baseline_falls_back_to_smiles() -> None:
+    xgb = pd.DataFrame(
+        {
+            "mol_id": ["xgb:0", "xgb:1"],
+            "canonical_smiles": ["CCO", "CCC"],
+            "dataset": "qm9_c7h10o2",
+            "target_name": "gap",
+            "abs_error": [0.1, 0.2],
+            "tokenizer": "canonical_smiles",
+            "arch_mode": "causal",
+            "arch_pos_enc": "rope",
+            "source_file": "preds_qm9_c7h10o2__classical_xgb__s0.parquet",
+        }
+    )
+    transformer = pd.DataFrame(
+        {
+            "mol_id": ["transformer:0", "transformer:1"],
+            "canonical_smiles": ["CCO", "CCC"],
+            "dataset": "qm9_c7h10o2",
+            "target_name": "gap",
+            "abs_error": [0.4, 0.5],
+            "tokenizer": "canonical",
+            "arch_mode": "causal",
+            "arch_pos_enc": "rope",
+            "source_file": "preds_transformer.parquet",
+        }
+    )
+    result = diagnose_failures.attach_xgboost_baseline(
+        pd.concat([xgb, transformer], ignore_index=True)
+    )
+    matched = result[~result["is_xgboost_baseline"]].sort_values("mol_id")
+    assert matched["xgboost_abs_error"].notna().all()
+    assert np.allclose(
+        matched["excess_transformer_error"].to_numpy(), [0.3, 0.3]
+    )
+
+
+def test_prioritized_molecules_prefers_c7h10o2() -> None:
+    work = pd.DataFrame(
+        {
+            "canonical_smiles": ["z", "a", "c7b", "c7a", "m"],
+            "dataset": [
+                "qm9_scaffold",
+                "qm9_scaffold",
+                "qm9_c7h10o2",
+                "qm9_c7h10o2",
+                "qm9_scaffold",
+            ],
+        }
+    )
+    ordered = diagnose_failures._prioritized_molecules(work)
+    # All C7H10O2 molecules first (sorted), then everything else (sorted).
+    assert ordered == ["c7a", "c7b", "a", "m", "z"]
+
+
+def test_within_target_z_standardization() -> None:
+    df = pd.DataFrame(
+        {
+            "dataset": ["qm9_c7h10o2"] * 3 + ["qm9_scaffold"] * 3,
+            "target_name": ["gap"] * 6,
+            "abs_error": [1.0, 2.0, 3.0, 10.0, 20.0, 30.0],
+            "excess_transformer_error": [0.5, 1.0, 1.5, 1.0, 2.0, 3.0],
+            "tokenizer": ["canonical"] * 6,
+            "arch_mode": ["causal"] * 6,
+            "source_file": ["preds_qm9.parquet"] * 6,
+        }
+    )
+    result = diagnose_failures._add_within_target_z_columns(df)
+    import numpy as np
+
+    for dataset, group in result.groupby("dataset"):
+        assert group["abs_error_z"].mean() == pytest.approx(0.0, abs=1e-9)
+        assert group["abs_error_z"].std(ddof=1) == pytest.approx(1.0)
+        assert group["excess_transformer_error_z"].mean() == pytest.approx(0.0, abs=1e-9)
+
+    # A constant within-target group yields NaN rather than dividing by zero.
+    constant = df.copy()
+    constant["abs_error"] = 5.0
+    constant["dataset"] = "qm9_scaffold"
+    const_result = diagnose_failures._add_within_target_z_columns(constant)
+    assert const_result["abs_error_z"].isna().all()
+
+    # XGBoost rows are excluded from standardization and stay NaN.
+    with_xgb = df.copy()
+    with_xgb.loc[0, "source_file"] = "preds_qm9_c7h10o2__classical_xgb__s0.parquet"
+    xgb_result = diagnose_failures._add_within_target_z_columns(with_xgb)
+    assert pd.isna(xgb_result.loc[0, "abs_error_z"])
+
+
 # ---------------------------------------------------------------------------
 # End-to-end diagnosis
 # ---------------------------------------------------------------------------
@@ -362,12 +518,28 @@ def test_diagnose_end_to_end(tmp_path: Path) -> None:
             "partial_correlation_lo", "partial_correlation_hi",
             "partial_r2", "controls"}.issubset(partial.columns)
     assert set(partial["target"]) == {
-        "abs_error", "excess_transformer_error", "bits_per_heavy_atom"
+        "abs_error", "excess_transformer_error", "bits_per_heavy_atom",
+        "abs_error_z", "excess_transformer_error_z",
     }
     assert "all" in set(partial["scope"])
     assert any(seed.startswith("seed=") for seed in partial["scope"].astype(str))
+    assert any(scope.startswith("target_name=") for scope in partial["scope"].astype(str))
+    assert any(scope.startswith("dataset=") for scope in partial["scope"].astype(str))
+    assert any(scope.startswith("arch=") for scope in partial["scope"].astype(str))
     assert partial["partial_correlation"].notna().any()
     assert (partial["n"] > 2).all()
+    assert set(partial["controls"].dropna()) <= {
+        "", "seq_len", "fertility", "n_heavy_atoms",
+        "seq_len|fertility", "seq_len|n_heavy_atoms",
+        "fertility|n_heavy_atoms", "seq_len|fertility|n_heavy_atoms",
+    }
+
+    # z-standardized targets and the XGBoost baseline join are wired through.
+    features = pd.read_parquet(out_dir / "stage2_predictions_with_features.parquet")
+    assert {"abs_error_z", "excess_transformer_error_z"}.issubset(features.columns)
+    transformer = features[~features["is_xgboost_baseline"]]
+    assert transformer["excess_transformer_error"].notna().any()
+    assert transformer["abs_error_z"].notna().any()
 
     # Stratified tables are non-empty and carry the expected fields.
     topology = pd.read_csv(out_dir / "topology_stratified.csv")
