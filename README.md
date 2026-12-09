@@ -23,12 +23,21 @@
   - `experiments/prepare_splits.py`, `run_cpu_distortion_baselines.py`, `plot_results.py`, `README_GPU_RUN.md`: Leakage-free Bemis-Murcko/Butina splits (`autoresearch/splits/`), CPU distortion baseline CSV/JSON (`experiments/results/`), and publication figures (`experiments/figures/`).
 
 ### In Progress
-- **GPU Baseline Suite Run (Teammate):** Clone `main`, run `uv sync`, and execute `bash experiments/run_gpu_suite.sh` (see `experiments/README_GPU_RUN.md`), then commit & push `experiments/results/` and `experiments/figures/`.
+- **Stage 1 — GPU Baseline Suite Run (Teammate, RTX 4050 6 GB):** Running `experiments/run_gpu_suite.ps1` on initial splits and preparing to scale to standard real molecular datasets.
+
+### Research Roadmap (Locked 5-Stage Scientific Flow)
+1. **Stage 1 — Standard Real Molecular Datasets:** Download and split standard high-signal benchmarks (QM9 stratified into intensive 3D electronic targets + 6,095 C₇H₁₀O₂ isomers, plus ZINC250k / GEOM-Drugs / Macrocycles) with zero-leakage Bemis-Murcko / Butina splits.
+2. **Stage 2 — Baseline Failure-Mode Diagnosis:** Evaluate all current baselines (6 fixed-vocab causal controls + 6 external tokenizers × `RoPE`/`ALiBi`/`NoPE` × `Causal`/`MLM` + XGBoost floor) at strict iso-FLOPs to pinpoint *exact* per-molecule and structural failure regimes.
+3. **Stage 3 — Metric Autoresearch (Novel MolWarp Metric $\mathcal{W}$):** Run mathematical autoresearch to derive a principled, theoretically grounded spatial distortion functional $\mathcal{W}(G, C_{3D}, T)$ that maximally predicts real Transformer iso-FLOPs degradation across architectures and molecules (replacing heuristic weights).
+4. **Stage 4 — Tokenizer Autoresearch (Novel `MolWarpTokenizer` Minimizing $\mathcal{W}$):** Lock $\mathcal{W}$ into `docs/MATH_SPEC.md` and run Track A DeepSeek autoresearch + bounded-treewidth / cutwidth-optimal / 3D-contact-aware graph math to build a 100% bijective, 0% `[UNK]` drop-in HuggingFace tokenizer that directly minimizes $\mathcal{W}$.
+5. **Stage 5 — Causal Scaling & Open-Source Release:** Validate $\mathcal{W}$-minimization on 10M–30M GPTs at strict iso-FLOPs, then train and open-source **`MolWarp-124M`** + `MolWarpTokenizer` + `molwarp` package for NeurIPS 2027.
 
 ### To Do
 - [ ] **Lock Frozen Invariants:** Copy the staged invariant test into `tests/invariants/test_bijection_and_distortion_invariants.py` on `main`.
-- [ ] **Review GPU Baseline Results & Plots:** Audit `fig2_causal_isolation_isoflops.png`, `fig3_mechanistic_pe_mask_heatmap.png`, and iso-FLOPs metrics from the GPU run.
-- [ ] **Launch Autoresearch (Track A CPU + Track B GPU):** Run Mode 2 (`run-autoresearch`) parallel DeepSeek worker swarms against the locked baselines.
+- [ ] **Add Standard Dataset Downloader (`experiments/download_datasets.py`):** Fetch QM9 (with C₇H₁₀O₂ & 3,054 InChI-inconsistent filter) + ZINC250k / macrocycles and build leakage-free Bemis-Murcko/Butina splits.
+- [ ] **Audit GPU Baseline Results & Failure Modes:** Review teammate's RTX 4050 PR and run per-molecule error-vs-geometry diagnostics.
+- [ ] **Run Metric Autoresearch (Stage 3):** Discover and freeze the novel MolWarp metric $\mathcal{W}$ in `docs/MATH_SPEC.md`.
+- [ ] **Run Tokenizer Autoresearch (Stage 4) & Scale to 124M (Stage 5).**
 
 ---
 
