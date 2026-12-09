@@ -40,6 +40,7 @@ SUMMARY_FIELDS = (
     "val_metric",
     "val_bp_atom",
     "val_mae",
+    "val_std_mae",
     "total_flops",
     "tokens_processed",
     "param_count",
@@ -49,14 +50,33 @@ SUMMARY_FIELDS = (
     "stop_reason",
     "device",
     "data_is_synthetic",
+    "dataset_name",
+    "amp_dtype",
+    "grad_accum_steps",
+    "truncated_frac",
     "run_id",
 )
 
+METRICS_PREFIX = "metrics_"
+DONE_SUFFIX = ".DONE.json"
+
 
 def _load_runs(results_dir: Path) -> list[dict[str, Any]]:
-    runs: list[dict[str, Any]] = []
+    """Load one row per run, de-duplicating ``metrics_<run>.json``/``<run>.json``.
+
+    Each run may be written twice (backward-compatible ``<run>.json`` plus the
+    newer ``metrics_<run>.json``).  Completion markers ``<run>.DONE.json`` are
+    not metrics files.  We key on the canonical run id and prefer the primary
+    ``<run>.json`` when both exist so nothing is double-counted.
+    """
+    best: dict[str, tuple[int, dict[str, Any]]] = {}
     for path in sorted(results_dir.glob("*.json")):
-        if path.stem in NON_RUN_STEMS:
+        if path.name.endswith(DONE_SUFFIX):
+            continue
+        stem = path.stem
+        is_metrics = stem.startswith(METRICS_PREFIX)
+        run_id = stem[len(METRICS_PREFIX):] if is_metrics else stem
+        if run_id in NON_RUN_STEMS or stem in NON_RUN_STEMS:
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -75,6 +95,7 @@ def _load_runs(results_dir: Path) -> list[dict[str, Any]]:
             "val_metric": data.get("val_metric"),
             "val_bp_atom": data.get("val_bp_atom"),
             "val_mae": data.get("val_mae"),
+            "val_std_mae": data.get("val_std_mae"),
             "total_flops": data.get("total_flops"),
             "tokens_processed": data.get("tokens_processed"),
             "param_count": data.get("param_count"),
@@ -84,10 +105,18 @@ def _load_runs(results_dir: Path) -> list[dict[str, Any]]:
             "stop_reason": data.get("stop_reason"),
             "device": data.get("device"),
             "data_is_synthetic": data.get("data_is_synthetic"),
-            "run_id": path.stem,
+            "dataset_name": data.get("dataset_name") or config.get("dataset_name"),
+            "amp_dtype": data.get("amp_dtype") or config.get("amp"),
+            "grad_accum_steps": data.get("grad_accum_steps")
+            or config.get("grad_accum_steps"),
+            "truncated_frac": data.get("truncated_frac"),
+            "run_id": run_id,
         }
-        runs.append(row)
-    return runs
+        priority = 1 if is_metrics else 0
+        previous = best.get(run_id)
+        if previous is None or priority < previous[0]:
+            best[run_id] = (priority, row)
+    return [row for _, row in sorted(best.values(), key=lambda item: item[1]["run_id"])]
 
 
 def _write(path: Path, rows: Sequence[dict[str, Any]], fields: Sequence[str]) -> None:

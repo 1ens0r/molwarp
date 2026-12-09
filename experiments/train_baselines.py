@@ -43,6 +43,45 @@ from molwarp.flops import (  # noqa: E402
 )
 
 QM9_TARGETS_LOCAL = ("mu", "alpha", "gap", "homo", "lumo", "r2")
+QM9_EXTENSIVE_TARGETS = ("u0", "u298", "h298", "g298", "cv", "zpve")
+
+#: Canonical target order per regression task.  ``qm9_local`` is an explicit
+#: alias of the original intensive six-target set so callers can be unambiguous.
+TASK_TARGETS: dict[str, tuple[str, ...]] = {
+    "qm9_intensive": QM9_TARGETS_LOCAL,
+    "qm9_local": QM9_TARGETS_LOCAL,
+    "qm9_extensive": QM9_EXTENSIVE_TARGETS,
+    "classical_xgb": QM9_TARGETS_LOCAL,
+}
+REGRESSION_TASKS = frozenset(TASK_TARGETS)
+LM_TASKS = frozenset({"causal_lm"})
+VALID_TASKS = tuple(sorted(LM_TASKS | REGRESSION_TASKS))
+PARQUET_SUFFIXES = (".parquet",)
+SPLIT_SUFFIXES = (".parquet", ".jsonl", ".csv", ".tsv", ".smi", ".txt")
+
+#: Exact Deliverable 2 per-molecule prediction schema (order matters).
+PREDICTION_COLUMNS = (
+    "mol_id",
+    "canonical_smiles",
+    "dataset",
+    "split",
+    "seed",
+    "tokenizer",
+    "traversal",
+    "arch_pos_enc",
+    "arch_mode",
+    "target_name",
+    "y_true",
+    "y_pred",
+    "abs_error",
+    "sq_error",
+    "nll_total",
+    "bits_per_heavy_atom",
+    "seq_len",
+    "n_heavy_atoms",
+    "fertility",
+    "total_train_flops",
+)
 
 SYNTHETIC_SMILES = [
     "CCO",
@@ -95,6 +134,141 @@ def _json_default(obj: Any) -> Any:
         except Exception:
             pass
     return str(obj)
+
+
+# ---------------------------------------------------------------------------
+# Task / target / compute helpers (6 GB VRAM bulletproofing)
+# ---------------------------------------------------------------------------
+def resolve_target_names(task: str, targets: str | Sequence[str] | None = None) -> list[str]:
+    """Resolve the ordered regression targets for ``task``.
+
+    ``targets`` is the raw ``--targets`` value (comma-separated string or a
+    sequence); when given it overrides the task defaults so e.g. a
+    ``causal_priority`` arm can train on ``gap,mu,r2,u0`` only.
+    """
+    if isinstance(targets, str):
+        names = [t.strip() for t in targets.split(",") if t.strip()]
+    elif targets is None:
+        names = []
+    else:
+        names = [str(t).strip() for t in targets if str(t).strip()]
+    if names:
+        return names
+    return list(TASK_TARGETS.get(task, QM9_TARGETS_LOCAL))
+
+
+def _resolve_amp(args, device):
+    """Return ``(amp_dtype_str, enabled, grad_scaler)`` for this device.
+
+    CUDA ``auto`` prefers bfloat16 when supported, otherwise float16 + a
+    :class:`GradScaler`.  CPU (and ``--amp none``) disables autocast entirely.
+    """
+    import torch
+
+    requested = str(getattr(args, "amp", "auto") or "auto").lower()
+    is_cuda = _use_pinned_memory(device)
+    if requested == "none" or not is_cuda:
+        return "none", False, None
+    if requested == "auto":
+        if torch.cuda.is_bf16_supported():
+            return "bf16", True, None
+        scaler = torch.amp.GradScaler("cuda") if hasattr(torch, "amp") else torch.cuda.amp.GradScaler()
+        return "fp16", True, scaler
+    if requested == "bf16":
+        if not torch.cuda.is_bf16_supported():
+            raise RuntimeError(
+                "--amp bf16 requested but this GPU/driver does not support bfloat16; "
+                "use --amp fp16 or --amp none."
+            )
+        return "bf16", True, None
+    if requested == "fp16":
+        scaler = torch.amp.GradScaler("cuda") if hasattr(torch, "amp") else torch.cuda.amp.GradScaler()
+        return "fp16", True, scaler
+    raise ValueError(f"Unknown --amp={requested!r}; choose auto|bf16|fp16|none")
+
+
+def _autocast_context(amp_dtype: str, enabled: bool):
+    import torch
+    from contextlib import nullcontext
+
+    if not enabled:
+        return nullcontext()
+    dtype = torch.bfloat16 if amp_dtype == "bf16" else torch.float16
+    return torch.autocast(device_type="cuda", dtype=dtype)
+
+
+def resolve_grad_accum_steps(args) -> int:
+    """Resolve gradient accumulation from ``--grad-accum-steps``/effective batch."""
+    gas = max(1, int(getattr(args, "grad_accum_steps", 1) or 1))
+    effective = getattr(args, "effective_batch_size", None)
+    batch_size = max(1, int(getattr(args, "batch_size", 1) or 1))
+    if effective is not None and int(effective) > 0:
+        gas = max(1, math.ceil(int(effective) / batch_size))
+    return gas
+
+
+def check_truncation(
+    args,
+    truncated_count: int,
+    total_count: int,
+    *,
+    explicit_strict: bool = False,
+) -> tuple[int, float]:
+    """Fail loudly when truncation exceeds ``--max-truncation-frac``.
+
+    The guard is always active for the prediction-producing / real-data
+    workflow (``--save-predictions``, ``--run-name``, ``--require-real-data``),
+    whenever ``--max-truncation-frac`` is passed explicitly, and for ad-hoc
+    single runs.  Legacy iso-FLOPs smoke invocations without those flags keep
+    the historical (permissive) behaviour.
+    """
+    frac = float(truncated_count) / float(max(total_count, 1))
+    if getattr(args, "allow_truncation", False):
+        return truncated_count, frac
+    max_frac = float(getattr(args, "max_truncation_frac", 0.005))
+    strict = bool(
+        explicit_strict
+        or getattr(args, "_explicit_truncation", False)
+        or getattr(args, "save_predictions", False)
+        or getattr(args, "require_real_data", False)
+        or getattr(args, "run_name", None)
+        or getattr(args, "iso_flops", None) in (None, 0.0)
+    )
+    if strict and frac > max_frac:
+        raise RuntimeError(
+            f"Truncation guard tripped: {truncated_count}/{total_count} "
+            f"sequences ({frac:.4%}) exceed max_seq_len={getattr(args, 'max_seq_len', '?')}, "
+            f"above --max-truncation-frac={max_frac:.4%}. Increase --max-seq-len, "
+            f"filter the data, raise --max-truncation-frac, or pass --allow-truncation."
+        )
+    return truncated_count, frac
+
+
+_CUDA_OOM_HINT = (
+    "CUDA out of memory. The RTX 4050 has 6 GB; reduce --batch-size "
+    "(e.g. 8), --max-seq-len (e.g. 128), or --preset (e.g. tiny), enable "
+    "--amp auto, or increase --grad-accum-steps to keep the effective batch."
+)
+
+
+def _looks_like_cuda_oom(exc: BaseException) -> bool:
+    try:
+        import torch
+
+        if isinstance(exc, torch.cuda.OutOfMemoryError):
+            return True
+    except Exception:
+        pass
+    return "out of memory" in str(exc).lower() and "cuda" in str(exc).lower()
+
+
+def _use_pinned_memory(device) -> bool:
+    """Whether to pin host batches exactly like ``DataLoader(pin_memory=True)``."""
+    return getattr(device, "type", str(device)) == "cuda"
+
+
+def _pin_tensor(tensor, pin: bool):
+    return tensor.pin_memory() if pin and hasattr(tensor, "pin_memory") else tensor
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +493,16 @@ def _pseudo_qm9_targets(smiles: str) -> list[float]:
 
 def _read_records(path: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    if path.suffix == ".jsonl":
+    if path.suffix in PARQUET_SUFFIXES:
+        try:
+            import pandas as pd  # noqa: PLC0415 - optional at import time
+        except Exception as exc:  # pragma: no cover
+            raise RuntimeError(
+                "Reading .parquet splits requires pandas + pyarrow (`uv sync`)."
+            ) from exc
+        frame = pd.read_parquet(path)
+        records = frame.to_dict(orient="records")
+    elif path.suffix == ".jsonl":
         with path.open("r", encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
@@ -345,16 +528,25 @@ def _record_smiles(rec: dict[str, Any]) -> str | None:
     return None
 
 
-def _locate_data_path(task: str) -> Path | None:
+def _split_candidates(base: Path, stem: str) -> list[Path]:
+    return [base / f"{stem}{suffix}" for suffix in SPLIT_SUFFIXES]
+
+
+def _locate_data_path(task: str, dataset_name: str = "auto") -> Path | None:
     env = os.environ.get("MOLWARP_DATA_PATH") or os.environ.get("MOLWARP_QM9_PATH")
-    candidates = []
+    data_root = Path(os.environ.get("MOLWARP_DATA_DIR") or os.environ.get("DATA_DIR") or (REPO_ROOT / "data"))
+    candidates: list[Path] = []
     if env:
         candidates.append(Path(env))
-    if task == "qm9_intensive":
-        candidates += [REPO_ROOT / "data" / "qm9.csv", REPO_ROOT / "data" / "qm9.jsonl"]
+    if dataset_name and dataset_name not in ("auto", "AUTO"):
+        candidates += _split_candidates(data_root / "processed" / dataset_name, "train")
+        candidates += _split_candidates(data_root / dataset_name, "train")
+    if task in TASK_TARGETS:
+        candidates += _split_candidates(data_root / "processed" / "qm9", "train")
+        candidates += [data_root / "qm9.csv", data_root / "qm9.jsonl", data_root / "qm9.parquet"]
     candidates += [
-        REPO_ROOT / "data" / "smiles.txt",
-        REPO_ROOT / "data" / "molecules.csv",
+        data_root / "smiles.txt",
+        data_root / "molecules.csv",
     ]
     for path in candidates:
         if path.exists() and path.is_file():
@@ -362,10 +554,21 @@ def _locate_data_path(task: str) -> Path | None:
     return None
 
 
-def load_raw_data(task: str, data_path: Path | None = None) -> tuple[list[str], list[list[float]] | None, bool]:
-    """Return ``(smiles, targets, is_synthetic)``."""
-    needs_targets = task in ("qm9_intensive", "classical_xgb")
-    path = data_path if data_path is not None else _locate_data_path(task)
+def load_raw_data(
+    task: str,
+    data_path: Path | None = None,
+    target_names: Sequence[str] | None = None,
+    dataset_name: str = "auto",
+) -> tuple[list[str], list[list[float]] | None, bool]:
+    """Return ``(smiles, targets, is_synthetic)``.
+
+    Supports ``.parquet``, ``.jsonl``, ``.csv``/``.tsv`` and plain ``.smi``
+    splits.  Regression targets are read from ``target_names`` (defaulting to
+    the task's canonical order) so ``--targets gap,mu,r2,u0`` works end to end.
+    """
+    needs_targets = task in REGRESSION_TASKS
+    keys = list(target_names) if target_names else list(TASK_TARGETS.get(task, QM9_TARGETS_LOCAL))
+    path = data_path if data_path is not None else _locate_data_path(task, dataset_name)
     if path is not None and path.exists():
         records = _read_records(path)
         smiles: list[str] = []
@@ -377,7 +580,7 @@ def load_raw_data(task: str, data_path: Path | None = None) -> tuple[list[str], 
             smiles.append(smi)
             if needs_targets:
                 row = []
-                for key in QM9_TARGETS_LOCAL:
+                for key in keys:
                     val = rec.get(key, rec.get(key.upper()))
                     row.append(float(val) if val not in (None, "") else 0.0)
                 targets.append(row)
@@ -418,6 +621,8 @@ def load_train_val(
     val_path: Path | None = None,
     val_frac: float = 0.1,
     seed: int = 0,
+    target_names: Sequence[str] | None = None,
+    dataset_name: str = "auto",
 ) -> tuple[list[str], list[list[float]] | None, list[str], list[list[float]] | None, bool]:
     """Return ``(train_smiles, train_targets, val_smiles, val_targets, is_synthetic)``.
 
@@ -434,11 +639,11 @@ def load_train_val(
             raise FileNotFoundError(f"--data-path not found: {data_path}")
         if not Path(resolved_val).exists():
             raise FileNotFoundError(f"--val-path not found: {resolved_val}")
-        train_s, train_t, train_synth = load_raw_data(task, data_path)
-        val_s, val_t, val_synth = load_raw_data(task, resolved_val)
+        train_s, train_t, train_synth = load_raw_data(task, data_path, target_names, dataset_name)
+        val_s, val_t, val_synth = load_raw_data(task, resolved_val, target_names, dataset_name)
         return train_s, train_t, val_s, val_t, bool(train_synth or val_synth)
 
-    smiles, targets, is_synthetic = load_raw_data(task, data_path)
+    smiles, targets, is_synthetic = load_raw_data(task, data_path, target_names, dataset_name)
     train_s, train_t, val_s, val_t = scaffold_split(
         smiles, targets, val_frac=val_frac, seed=seed
     )
@@ -516,24 +721,38 @@ def scaffold_split(
 # ---------------------------------------------------------------------------
 # Training utilities
 # ---------------------------------------------------------------------------
-def _build_lm_examples(smiles: Sequence[str], codec: TokenCodec, max_seq_len: int):
+def _build_lm_examples(
+    smiles: Sequence[str],
+    codec: TokenCodec,
+    max_seq_len: int,
+    return_stats: bool = False,
+):
+    """Encode SMILES into ``(ids, n_heavy_atoms)`` examples.
+
+    When ``return_stats`` is true also return the number of sequences that had
+    to be truncated to ``max_seq_len`` so the caller can fail loudly.
+    """
     chem = _try_rdkit()
     examples: list[tuple[list[int], int]] = []
+    truncated = 0
     for smi in smiles:
         ids = codec.encode_ids(smi, add_special_tokens=True)
         if len(ids) > max_seq_len:
             ids = ids[:max_seq_len]
             ids[-1] = codec.eos_id
+            truncated += 1
         heavy = 1
         if chem is not None:
             mol = chem.MolFromSmiles(smi)
             if mol is not None:
                 heavy = max(mol.GetNumHeavyAtoms(), 1)
         examples.append((ids, heavy))
+    if return_stats:
+        return examples, truncated
     return examples
 
 
-def _pad_batch(batch: Sequence[Sequence[int]], pad_id: int):
+def _pad_batch(batch: Sequence[Sequence[int]], pad_id: int, pin: bool = False):
     import torch
 
     max_len = max(len(x) for x in batch)
@@ -542,7 +761,9 @@ def _pad_batch(batch: Sequence[Sequence[int]], pad_id: int):
     for i, seq in enumerate(batch):
         input_ids[i, : len(seq)] = torch.tensor(seq, dtype=torch.long)
         attention[i, : len(seq)] = 1
-    return input_ids, attention
+    # Pinned host memory mirrors ``DataLoader(pin_memory=True)`` so H2D copies
+    # are async-friendly on CUDA; a no-op on CPU.
+    return _pin_tensor(input_ids, pin), _pin_tensor(attention, pin)
 
 
 def _iter_batches(items, batch_size: int, seed: int, shuffle: bool = True):
@@ -565,7 +786,7 @@ def _build_transformer(args, vocab_size: int, task: str):
     from molwarp.models.transformer import MolWarpTransformer
 
     arch = args.arch
-    if task == "qm9_intensive":
+    if task in REGRESSION_TASKS:
         model_task = "qm9_intensive"
     elif arch == "causal":
         model_task = "causal_lm"
@@ -574,6 +795,7 @@ def _build_transformer(args, vocab_size: int, task: str):
     preset = args.preset
     if args.smoke_test and preset == "30m":
         preset = "tiny"
+    target_names = getattr(args, "target_names", None) or list(TASK_TARGETS.get(task, QM9_TARGETS_LOCAL))
     kwargs = dict(
         vocab_size=vocab_size,
         pos_encoding=args.pos_encoding,
@@ -581,6 +803,7 @@ def _build_transformer(args, vocab_size: int, task: str):
         task=model_task,
         dropout=float(getattr(args, "dropout", 0.0 if args.smoke_test else 0.1)),
         freeze_encoder=args.freeze_encoder,
+        num_regression_targets=len(target_names),
     )
     if args.smoke_test and preset not in MolWarpTransformer.PRESETS:
         preset = "tiny"
@@ -606,50 +829,92 @@ def _mask_mlm(ids: Sequence[int], mask_id: int, vocab_size: int, rng: random.Ran
     return corrupted, labels
 
 
-def _evaluate_lm(model, examples, codec: TokenCodec, task: str, batch_size: int, device, seed: int):
+def _evaluate_lm(
+    model,
+    examples,
+    codec: TokenCodec,
+    task: str,
+    batch_size: int,
+    device,
+    seed: int,
+    smiles: Sequence[str] | None = None,
+    amp_dtype: str = "none",
+    amp_enabled: bool = False,
+):
+    """Return ``(val_bp_atom, total_nll, per_molecule_rows)``.
+
+    Per-example NLL is accumulated with ``reduction="none"`` so the returned
+    rows are exact (no batch-size rounding) and feed the prediction parquet.
+    """
     import torch
 
+    is_cuda = _use_pinned_memory(device)
     model.eval()
     total_bits = 0.0
     total_atoms = 0
     total_nll = 0.0
+    per_mol: list[dict[str, Any]] = []
+    offset = 0
     with torch.no_grad():
         for batch in _iter_batches(examples, batch_size, seed, shuffle=False):
             ids_list = [e[0] for e in batch]
             atoms = [e[1] for e in batch]
-            input_ids, attention = _pad_batch(ids_list, codec.pad_id)
+            orig_ids = [examples[offset + i][0] for i in range(len(batch))]
+            input_ids, attention = _pad_batch(ids_list, codec.pad_id, pin=is_cuda)
             input_ids = input_ids.to(device)
             attention = attention.to(device)
 
-            if task == "causal_lm":
-                inp = input_ids[:, :-1]
-                labels = input_ids[:, 1:].clone()
-                labels[attention[:, 1:] == 0] = -100
-                logits = model(inp, attention_mask=attention[:, :-1])
-            else:
-                rng = random.Random(seed)
-                corrupted, label_rows = [], []
-                for ids in ids_list:
-                    c, lab = _mask_mlm(ids, codec.mask_id, codec.vocab_size, rng)
-                    corrupted.append(c)
-                    label_rows.append(lab)
-                input_ids, attention = _pad_batch(corrupted, codec.pad_id)
-                labels, _ = _pad_batch(label_rows, -100)
-                input_ids = input_ids.to(device)
-                attention = attention.to(device)
-                labels = labels.to(device)
-                logits = model(input_ids, attention_mask=attention)
+            with _autocast_context(amp_dtype, amp_enabled):
+                if task == "causal_lm":
+                    inp = input_ids[:, :-1]
+                    labels = input_ids[:, 1:].clone()
+                    labels[attention[:, 1:] == 0] = -100
+                    logits = model(inp, attention_mask=attention[:, :-1])
+                else:
+                    rng = random.Random(seed + offset)
+                    corrupted, label_rows = [], []
+                    for ids in ids_list:
+                        c, lab = _mask_mlm(ids, codec.mask_id, codec.vocab_size, rng)
+                        corrupted.append(c)
+                        label_rows.append(lab)
+                    input_ids, attention = _pad_batch(corrupted, codec.pad_id, pin=is_cuda)
+                    labels, _ = _pad_batch(label_rows, -100, pin=is_cuda)
+                    input_ids = input_ids.to(device)
+                    attention = attention.to(device)
+                    labels = labels.to(device)
+                    logits = model(input_ids, attention_mask=attention)
 
-            vocab = logits.shape[-1]
-            nll = torch.nn.functional.cross_entropy(
-                logits.reshape(-1, vocab), labels.reshape(-1), ignore_index=-100, reduction="sum"
-            )
-            total_nll += float(nll.item())
-            total_bits += float(nll.item()) / math.log(2.0)
-            total_atoms += int(sum(atoms))
+                vocab = logits.shape[-1]
+                token_losses = torch.nn.functional.cross_entropy(
+                    logits.reshape(-1, vocab),
+                    labels.reshape(-1),
+                    ignore_index=-100,
+                    reduction="none",
+                ).reshape(labels.shape)
+            per_example_nll = token_losses.sum(dim=1).float().cpu().tolist()
+
+            for i, (nll, atom) in enumerate(zip(per_example_nll, atoms)):
+                nll = float(nll)
+                bits = nll / math.log(2.0)
+                seq_len = len(orig_ids[i])
+                total_nll += nll
+                total_bits += bits
+                total_atoms += int(atom)
+                smi = smiles[offset + i] if smiles is not None else None
+                per_mol.append(
+                    {
+                        "canonical_smiles": _canonical(smi) if smi else "",
+                        "nll_total": nll,
+                        "bits_per_heavy_atom": bits / max(int(atom), 1),
+                        "seq_len": int(seq_len),
+                        "n_heavy_atoms": int(atom),
+                        "fertility": float(seq_len) / max(int(atom), 1),
+                    }
+                )
+            offset += len(batch)
 
     bp_atom = total_bits / max(total_atoms, 1)
-    return bp_atom, total_nll
+    return bp_atom, total_nll, per_mol
 
 
 def _batch_flops(accountant: FLOPsAccountant, batch_size: int, seq_len: int, attention_mask) -> float:
@@ -678,14 +943,29 @@ def train_language_model(
 ):
     import torch
 
+    seed = int(getattr(args, "seed", 0))
+    torch.manual_seed(seed)
+    if getattr(device, "type", str(device)) == "cuda":
+        torch.cuda.manual_seed_all(seed)
+
     task = "causal_lm" if args.arch == "causal" else "mlm"
     model = _build_transformer(args, codec.vocab_size, task).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    grad_accum = resolve_grad_accum_steps(args)
+    amp_dtype, amp_enabled, scaler = _resolve_amp(args, device)
+    is_cuda = _use_pinned_memory(device)
 
-    train_examples = _build_lm_examples(train_smiles, codec, args.max_seq_len)
-    val_examples = _build_lm_examples(val_smiles, codec, args.max_seq_len)
+    train_examples, train_trunc = _build_lm_examples(
+        train_smiles, codec, args.max_seq_len, return_stats=True
+    )
+    val_examples, val_trunc = _build_lm_examples(
+        val_smiles, codec, args.max_seq_len, return_stats=True
+    )
     if not train_examples or not val_examples:
         raise RuntimeError("Empty train or validation split after preprocessing")
+    truncated_count, truncated_frac = check_truncation(
+        args, train_trunc + val_trunc, len(train_examples) + len(val_examples)
+    )
 
     accountant = FLOPsAccountant.from_model(model, model.n_layers, model.d_model)
     reset_peak_vram(device)
@@ -693,13 +973,15 @@ def train_language_model(
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
+    accum = 0
     stop_reason = "max_steps"
     model.train()
+    optimizer.zero_grad(set_to_none=True)
     while step < max_steps and time.time() < deadline:
         epoch += 1
-        for batch in _iter_batches(train_examples, args.batch_size, seed=args.seed + epoch):
+        for batch in _iter_batches(train_examples, args.batch_size, seed=seed + epoch):
             ids_list = [e[0] for e in batch]
-            input_ids, attention = _pad_batch(ids_list, codec.pad_id)
+            input_ids, attention = _pad_batch(ids_list, codec.pad_id, pin=is_cuda)
             input_ids = input_ids.to(device)
             attention = attention.to(device)
 
@@ -707,20 +989,18 @@ def train_language_model(
                 inp = input_ids[:, :-1]
                 labels = input_ids[:, 1:].clone()
                 labels[attention[:, 1:] == 0] = -100
-                logits = model(inp, attention_mask=attention[:, :-1])
             else:
-                rng = random.Random(args.seed + step)
+                rng = random.Random(seed + step)
                 corrupted, label_rows = [], []
                 for ids in ids_list:
                     c, lab = _mask_mlm(ids, codec.mask_id, codec.vocab_size, rng)
                     corrupted.append(c)
                     label_rows.append(lab)
-                inp, attention = _pad_batch(corrupted, codec.pad_id)
-                labels, _ = _pad_batch(label_rows, -100)
+                inp, attention = _pad_batch(corrupted, codec.pad_id, pin=is_cuda)
+                labels, _ = _pad_batch(label_rows, -100, pin=is_cuda)
                 inp = inp.to(device)
                 attention = attention.to(device)
                 labels = labels.to(device)
-                logits = model(inp, attention_mask=attention)
 
             # Hard iso-FLOPs cap: refuse to start a step whose exact FLOPs would
             # exceed the budget, so every arm stops at genuinely matched compute.
@@ -735,13 +1015,31 @@ def train_language_model(
                 stop_reason = "iso_flops"
                 break
 
-            loss = model.lm_loss(logits, labels)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            with _autocast_context(amp_dtype, amp_enabled):
+                step_mask = attention[:, :-1] if task == "causal_lm" else attention
+                logits = model(inp, attention_mask=step_mask)
+                raw_loss = model.lm_loss(logits, labels)
+            loss = raw_loss / grad_accum
+            if scaler is not None:
+                scaler.scale(loss).backward()
+            else:
+                loss.backward()
 
+            # Exact per-microbatch FLOPs accounting (matches optimizer work).
             accountant.record_step(inp.shape[0], inp.shape[1], attention)
+            accum += 1
+            if accum >= grad_accum:
+                if scaler is not None:
+                    scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                accum = 0
+
             step += 1
             if step >= max_steps:
                 stop_reason = "max_steps"
@@ -754,7 +1052,30 @@ def train_language_model(
             continue
         break
 
-    bp_atom, val_nll = _evaluate_lm(model, val_examples, codec, task, args.batch_size, device, args.seed)
+    # Flush any partial accumulation window so no gradients are silently lost.
+    if accum > 0:
+        if scaler is not None:
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+
+    bp_atom, val_nll, per_mol = _evaluate_lm(
+        model,
+        val_examples,
+        codec,
+        task,
+        args.batch_size,
+        device,
+        seed,
+        smiles=val_smiles,
+        amp_dtype=amp_dtype,
+        amp_enabled=amp_enabled,
+    )
     metrics = accountant.ledger(
         task=task,
         val_metric=float(bp_atom),
@@ -769,26 +1090,51 @@ def train_language_model(
     )
     metrics["param_count"] = float(model.param_count)
     metrics["stop_reason"] = stop_reason
+    metrics["amp_dtype"] = amp_dtype
+    metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["truncated_count"] = int(truncated_count)
+    metrics["truncated_frac"] = float(truncated_frac)
+    if getattr(args, "save_predictions", False):
+        metrics["_per_mol"] = per_mol
     if capture_model:
         return metrics, model
     return metrics
 
 
 def _normalize_targets(train_t: np.ndarray, val_t: np.ndarray):
+    """Standardize with TRAIN-SPLIT-ONLY statistics (std clamped >= 1e-8)."""
     mean = train_t.mean(axis=0)
-    std = train_t.std(axis=0)
-    std = np.where(std < 1e-8, 1.0, std)
+    std = np.maximum(train_t.std(axis=0), 1e-8)
     return (train_t - mean) / std, (val_t - mean) / std, mean, std
 
 
 def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smiles, val_t, device) -> dict[str, Any]:
     import torch
 
-    model = _build_transformer(args, codec.vocab_size, "qm9_intensive").to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    seed = int(getattr(args, "seed", 0))
+    torch.manual_seed(seed)
+    if getattr(device, "type", str(device)) == "cuda":
+        torch.cuda.manual_seed_all(seed)
 
-    train_examples = _build_lm_examples(train_smiles, codec, args.max_seq_len)
-    val_examples = _build_lm_examples(val_smiles, codec, args.max_seq_len)
+    task_name = str(getattr(args, "task", "qm9_intensive"))
+    target_names = getattr(args, "target_names", None) or list(TASK_TARGETS.get(task_name, QM9_TARGETS_LOCAL))
+    model = _build_transformer(args, codec.vocab_size, task_name).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    grad_accum = resolve_grad_accum_steps(args)
+    amp_dtype, amp_enabled, scaler = _resolve_amp(args, device)
+    is_cuda = _use_pinned_memory(device)
+
+    train_examples, train_trunc = _build_lm_examples(
+        train_smiles, codec, args.max_seq_len, return_stats=True
+    )
+    val_examples, val_trunc = _build_lm_examples(
+        val_smiles, codec, args.max_seq_len, return_stats=True
+    )
+    if not train_examples or not val_examples:
+        raise RuntimeError("Empty train or validation split after preprocessing")
+    truncated_count, truncated_frac = check_truncation(
+        args, train_trunc + val_trunc, len(train_examples) + len(val_examples)
+    )
     y_train = np.asarray(train_t, dtype=np.float64)
     y_val = np.asarray(val_t, dtype=np.float64)
     y_train_n, y_val_n, mean, std = _normalize_targets(y_train, y_val)
@@ -801,13 +1147,15 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
+    accum = 0
     stop_reason = "max_steps"
     model.train()
+    optimizer.zero_grad(set_to_none=True)
     while step < max_steps and time.time() < deadline:
         epoch += 1
-        for batch_idx in _iter_batches(list(range(len(train_examples))), args.batch_size, seed=args.seed + epoch):
+        for batch_idx in _iter_batches(list(range(len(train_examples))), args.batch_size, seed=seed + epoch):
             ids_list = [train_examples[i][0] for i in batch_idx]
-            input_ids, attention = _pad_batch(ids_list, codec.pad_id)
+            input_ids, attention = _pad_batch(ids_list, codec.pad_id, pin=is_cuda)
             input_ids = input_ids.to(device)
             attention = attention.to(device)
             targets = y_train_t[batch_idx].to(device)
@@ -824,13 +1172,29 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
                 stop_reason = "iso_flops"
                 break
 
-            pred = model(input_ids, attention_mask=attention)
-            loss = torch.nn.functional.mse_loss(pred, targets)
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            with _autocast_context(amp_dtype, amp_enabled):
+                pred = model(input_ids, attention_mask=attention)
+                raw_loss = torch.nn.functional.mse_loss(pred, targets)
+            loss = raw_loss / grad_accum
+            if scaler is not None:
+                scaler.scale(loss).backward()
+            else:
+                loss.backward()
+
             accountant.record_step(input_ids.shape[0], input_ids.shape[1], attention)
+            accum += 1
+            if accum >= grad_accum:
+                if scaler is not None:
+                    scaler.unscale_(optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                accum = 0
+
             step += 1
             if step >= max_steps:
                 stop_reason = "max_steps"
@@ -842,34 +1206,70 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
             continue
         break
 
+    if accum > 0:
+        if scaler is not None:
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+
     model.eval()
     preds = []
     with torch.no_grad():
-        for batch in _iter_batches(list(range(len(val_examples))), args.batch_size, seed=args.seed, shuffle=False):
+        for batch in _iter_batches(list(range(len(val_examples))), args.batch_size, seed=seed, shuffle=False):
             ids_list = [val_examples[i][0] for i in batch]
-            input_ids, attention = _pad_batch(ids_list, codec.pad_id)
+            input_ids, attention = _pad_batch(ids_list, codec.pad_id, pin=is_cuda)
             input_ids = input_ids.to(device)
             attention = attention.to(device)
-            preds.append(model(input_ids, attention_mask=attention).float().cpu().numpy())
+            with _autocast_context(amp_dtype, amp_enabled):
+                out = model(input_ids, attention_mask=attention)
+            preds.append(out.float().cpu().numpy())
     pred_n = np.vstack(preds)
     pred = pred_n * std + mean
 
     mae = np.abs(pred - y_val).mean(axis=0)
-    mae_by_target = {name: float(mae[i]) for i, name in enumerate(QM9_TARGETS_LOCAL)}
+    mae_by_target = {name: float(mae[i]) for i, name in enumerate(target_names[: len(mae)])}
+    std_mae = float(np.mean(np.abs(pred_n - y_val_n)))
+    per_mol = []
+    for i in range(len(val_examples)):
+        seq_len = len(val_examples[i][0])
+        heavy = int(val_examples[i][1])
+        per_mol.append(
+            {
+                "canonical_smiles": _canonical(val_smiles[i]),
+                "y_true": [float(v) for v in y_val[i]],
+                "y_pred": [float(v) for v in pred[i]],
+                "seq_len": int(seq_len),
+                "n_heavy_atoms": heavy,
+                "fertility": float(seq_len) / max(heavy, 1),
+            }
+        )
     metrics = accountant.ledger(
-        task="qm9_intensive",
+        task=task_name,
         val_metric=float(np.mean(mae)),
         val_mae=float(np.mean(mae)),
         val_mae_by_target=mae_by_target,
+        val_std_mae=std_mae,
         wall_time_sec=0.0,
         config=vars(args),
         tokenizer_name=codec.tokenizer_name,
         tokenizer_is_fallback=codec.is_fallback,
         num_train=int(len(train_examples)),
         num_val=int(len(val_examples)),
+        target_names=list(target_names),
     )
     metrics["param_count"] = float(model.param_count)
     metrics["stop_reason"] = stop_reason
+    metrics["amp_dtype"] = amp_dtype
+    metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["truncated_count"] = int(truncated_count)
+    metrics["truncated_frac"] = float(truncated_frac)
+    if getattr(args, "save_predictions", False):
+        metrics["_per_mol"] = per_mol
     return metrics
 
 
@@ -885,17 +1285,43 @@ def run_classical(args, train_smiles, train_t, val_smiles, val_t) -> dict[str, A
         random_state=args.seed,
     )
     t0 = time.time()
-    clf.fit(train_smiles, np.asarray(train_t, dtype=np.float64))
-    pred = clf.predict(val_smiles)
+    y_train = np.asarray(train_t, dtype=np.float64)
     y_val = np.asarray(val_t, dtype=np.float64)
+    target_names = getattr(args, "target_names", None) or list(CLASSICAL_TARGETS)
+    target_names = list(target_names)[: y_train.shape[1]]
+    y_train_n, y_val_n, mean, std = _normalize_targets(y_train, y_val)
+    clf.fit(train_smiles, y_train_n)
+    pred_n = clf.predict(val_smiles)
+    pred = pred_n * std + mean
     mae = np.abs(pred - y_val).mean(axis=0)
-    names = list(CLASSICAL_TARGETS)
-    mae_by_target = {names[i]: float(mae[i]) for i in range(min(len(names), len(mae)))}
+    mae_by_target = {target_names[i]: float(mae[i]) for i in range(min(len(target_names), len(mae)))}
+    std_mae = float(np.mean(np.abs(pred_n - y_val_n)))
+    per_mol = []
+    for i, smi in enumerate(val_smiles):
+        toks = GlyphTokenizer.tokenize(smi)
+        heavy = 1
+        chem = _try_rdkit()
+        if chem is not None:
+            mol = chem.MolFromSmiles(smi)
+            if mol is not None:
+                heavy = max(mol.GetNumHeavyAtoms(), 1)
+        seq_len = len(toks)
+        per_mol.append(
+            {
+                "canonical_smiles": _canonical(smi),
+                "y_true": [float(v) for v in y_val[i]],
+                "y_pred": [float(v) for v in pred[i]],
+                "seq_len": int(seq_len),
+                "n_heavy_atoms": int(heavy),
+                "fertility": float(seq_len) / max(heavy, 1),
+            }
+        )
     return {
         "task": "classical_xgb",
         "val_metric": float(np.mean(mae)),
         "val_mae": float(np.mean(mae)),
         "val_mae_by_target": mae_by_target,
+        "val_std_mae": std_mae,
         "tokens_processed": float(
             sum(len(GlyphTokenizer.tokenize(s)) for s in train_smiles)
         ),
@@ -910,6 +1336,12 @@ def run_classical(args, train_smiles, train_t, val_smiles, val_t) -> dict[str, A
         "num_train": int(len(train_smiles)),
         "num_val": int(len(val_smiles)),
         "config": vars(args),
+        "target_names": target_names,
+        "amp_dtype": "none",
+        "grad_accum_steps": int(resolve_grad_accum_steps(args)),
+        "truncated_count": 0,
+        "truncated_frac": 0.0,
+        **({"_per_mol": per_mol} if getattr(args, "save_predictions", False) else {}),
     }
 
 
@@ -918,7 +1350,7 @@ def run_classical(args, train_smiles, train_t, val_smiles, val_t) -> dict[str, A
 # ---------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="molwarp Phase 1-2 baseline trainer")
-    p.add_argument("--task", choices=["causal_lm", "qm9_intensive", "classical_xgb"], default="causal_lm")
+    p.add_argument("--task", choices=list(VALID_TASKS), default="causal_lm")
     p.add_argument("--tokenizer", default="canonical_smiles")
     p.add_argument("--pos-encoding", choices=["rope", "alibi", "nope"], default="rope")
     p.add_argument("--arch", choices=["causal", "mlm"], default="causal")
@@ -932,6 +1364,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--val-path", type=Path, default=None,
                    help="Optional frozen validation file; loaded directly when "
                         "--data-path is also given (zero leakage).")
+    p.add_argument("--data-dir", type=Path, default=None,
+                   help="Data root containing processed/<dataset>/{train,val}.parquet.")
+    p.add_argument("--dataset-name", default="auto",
+                   help="Dataset name; resolves data/processed/<name>/{train,val}.* splits.")
+    p.add_argument("--run-name", default=None, help="Explicit run name for output artifacts.")
+    p.add_argument("--targets", default=None,
+                   help="Comma-separated regression target override, e.g. gap,mu,r2,u0.")
     p.add_argument("--preset", default="tiny")
     p.add_argument("--max-seq-len", type=int, default=256)
     p.add_argument("--batch-size", type=int, default=32)
@@ -941,10 +1380,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--freeze-encoder", action="store_true")
     p.add_argument("--xgb-estimators", type=int, default=None)
+    # ---- 6 GB VRAM bulletproofing ----
+    p.add_argument("--amp", choices=["auto", "bf16", "fp16", "none"], default="auto",
+                   help="Automatic mixed precision; auto -> bf16/fp16 on CUDA, none on CPU.")
+    p.add_argument("--grad-accum-steps", type=int, default=1)
+    p.add_argument("--effective-batch-size", type=int, default=None,
+                   help="If set, grad_accum_steps = ceil(effective_batch_size / batch_size).")
+    p.add_argument("--max-truncation-frac", type=float, default=0.005,
+                   help="Fail if the truncated sequence fraction exceeds this (default 0.5%%).")
+    p.add_argument("--allow-truncation", action="store_true",
+                   help="Downgrade the truncation guard to a warning.")
+    p.add_argument("--require-real-data", action="store_true",
+                   help="Fail loudly if the loaded data would be synthetic.")
+    # ---- Deliverable 2 artifacts ----
+    p.add_argument("--save-predictions", action="store_true",
+                   help="Write preds_<run_name>.parquet (exact 20-column schema).")
     return p
 
 
 def _run_name(args) -> str:
+    explicit = getattr(args, "run_name", None)
+    if explicit:
+        return str(explicit)
     if args.task == "classical_xgb":
         return "classical_xgb"
     name = f"{args.task}__{args.tokenizer}__{args.pos_encoding}__{args.arch}__{args.preset}"
@@ -953,27 +1410,187 @@ def _run_name(args) -> str:
     return name
 
 
+def _find_split_in_dir(base: Path, stem: str) -> Path | None:
+    for suffix in SPLIT_SUFFIXES:
+        candidate = base / f"{stem}{suffix}"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _resolve_input_paths(args) -> tuple[Path | None, Path | None, str]:
+    dataset = str(getattr(args, "dataset_name", "auto") or "auto")
+    data_path = getattr(args, "data_path", None)
+    val_path = getattr(args, "val_path", None)
+    data_root = Path(
+        getattr(args, "data_dir", None)
+        or os.environ.get("MOLWARP_DATA_DIR")
+        or os.environ.get("DATA_DIR")
+        or (REPO_ROOT / "data")
+    )
+    if dataset not in ("auto", "AUTO"):
+        base = data_root / "processed" / dataset
+        if not base.exists():
+            base = data_root / dataset
+        if data_path is None:
+            data_path = _find_split_in_dir(base, "train")
+        if val_path is None:
+            val_path = _find_split_in_dir(base, "val")
+    if dataset in ("auto", "AUTO"):
+        if data_path is not None:
+            dataset = Path(data_path).parent.name or "auto"
+        else:
+            dataset = "synthetic"
+    return data_path, val_path, dataset
+
+
+def _materialize_prediction_rows(args, metrics, dataset_name: str) -> list[dict[str, Any]]:
+    per_mol = metrics.get("_per_mol", []) or []
+    task = args.task
+    target_names = list(
+        metrics.get("target_names")
+        or getattr(args, "target_names", None)
+        or TASK_TARGETS.get(task, QM9_TARGETS_LOCAL)
+    )
+    total_flops = float(metrics.get("total_flops", 0.0))
+    nan = float("nan")
+    rows: list[dict[str, Any]] = []
+    for i, pm in enumerate(per_mol):
+        base = {
+            "mol_id": f"{dataset_name}:val:{i}",
+            "canonical_smiles": pm.get("canonical_smiles", ""),
+            "dataset": dataset_name,
+            "split": "val",
+            "seed": int(getattr(args, "seed", 0)),
+            "tokenizer": str(getattr(args, "tokenizer", "")),
+            "traversal": str(getattr(args, "tokenizer", "")),
+            "arch_pos_enc": str(getattr(args, "pos_encoding", "")),
+            "arch_mode": str(getattr(args, "arch", "")),
+            "seq_len": int(pm.get("seq_len", 0)),
+            "n_heavy_atoms": int(pm.get("n_heavy_atoms", 0)),
+            "fertility": float(pm.get("fertility", 0.0)),
+            "total_train_flops": total_flops,
+        }
+        if task in LM_TASKS:
+            row = dict(base)
+            row.update(
+                target_name="lm",
+                y_true=nan,
+                y_pred=nan,
+                abs_error=nan,
+                sq_error=nan,
+                nll_total=float(pm.get("nll_total", nan)),
+                bits_per_heavy_atom=float(pm.get("bits_per_heavy_atom", nan)),
+            )
+            rows.append(row)
+        else:
+            for j, target_name in enumerate(target_names):
+                y_true = float(pm["y_true"][j])
+                y_pred = float(pm["y_pred"][j])
+                row = dict(base)
+                row.update(
+                    target_name=target_name,
+                    y_true=y_true,
+                    y_pred=y_pred,
+                    abs_error=abs(y_true - y_pred),
+                    sq_error=(y_true - y_pred) ** 2,
+                    nll_total=nan,
+                    bits_per_heavy_atom=nan,
+                )
+                rows.append(row)
+    return rows
+
+
+def _write_run_artifacts(args, metrics, dataset_name: str, run_name: str, wall_sec: float):
+    """Write metrics JSON, optional predictions parquet and DONE marker."""
+    import torch
+
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    metrics_path = out_dir / f"metrics_{run_name}.json"
+    compat_path = out_dir / f"{run_name}.json"
+
+    per_mol = metrics.pop("_per_mol", None)
+    metrics["run_name"] = run_name
+    metrics["dataset_name"] = dataset_name
+    serialized = json.dumps(metrics, indent=2, default=_json_default) + "\n"
+    compat_path.write_text(serialized, encoding="utf-8")
+    metrics_path.write_text(serialized, encoding="utf-8")
+
+    preds_path: Path | None = None
+    if getattr(args, "save_predictions", False):
+        rows = _materialize_prediction_rows(args, {"_per_mol": per_mol, **metrics}, dataset_name)
+        try:
+            import pandas as pd  # noqa: PLC0415
+        except Exception as exc:  # pragma: no cover
+            raise RuntimeError("--save-predictions requires pandas + pyarrow (`uv sync`).") from exc
+        frame = pd.DataFrame(rows, columns=list(PREDICTION_COLUMNS))
+        preds_path = out_dir / f"preds_{run_name}.parquet"
+        frame.to_parquet(preds_path, index=False)
+
+    if getattr(args, "save_predictions", False) or getattr(args, "run_name", None) is not None:
+        done = {
+            "status": "complete",
+            "run_name": run_name,
+            "preds_file": str(preds_path) if preds_path is not None else None,
+            "metrics_file": str(metrics_path),
+            "total_train_flops": float(metrics.get("total_flops", 0.0)),
+            "tokens_seen": int(float(metrics.get("tokens_processed", 0.0))),
+            "peak_vram_mb": float(metrics.get("peak_vram_mb", 0.0)),
+            "wall_sec": float(wall_sec),
+            "timestamp": metrics.get("timestamp"),
+        }
+        (out_dir / f"{run_name}.DONE.json").write_text(
+            json.dumps(done, indent=2, default=_json_default) + "\n", encoding="utf-8"
+        )
+
+    try:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+    return compat_path, metrics_path, preds_path
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+    args = build_parser().parse_args(raw_argv)
+    explicit_truncation = any(
+        str(tok) == "--max-truncation-frac" or str(tok).startswith("--max-truncation-frac=")
+        for tok in raw_argv
+    )
     if args.smoke_test:
         args.budget_sec = min(float(args.budget_sec), 30.0)
         args.max_seq_len = min(int(args.max_seq_len), 48)
         args.batch_size = min(int(args.batch_size), 8)
-        if args.preset == "tiny" and args.task != "classical_xgb":
-            args.preset = "tiny"
         if args.max_steps is None:
             args.max_steps = 4
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.time()
+    args.target_names = resolve_target_names(args.task, args.targets)
+    data_path, val_path, dataset_name = _resolve_input_paths(args)
+    args.data_path = data_path
+    args.val_path = val_path
+    args.dataset_name = dataset_name
+    args._explicit_truncation = explicit_truncation
 
     train_s, train_t, val_s, val_t, is_synthetic = load_train_val(
         args.task,
-        args.data_path,
-        args.val_path,
+        data_path,
+        val_path,
         val_frac=args.val_frac,
         seed=args.seed,
+        target_names=args.target_names,
+        dataset_name=dataset_name,
     )
+    if args.require_real_data and is_synthetic:
+        raise RuntimeError(
+            "--require-real-data was set but the resolved data would be synthetic. "
+            f"dataset={dataset_name!r}, data_path={data_path}. Prepare real "
+            "parquet/jsonl splits under data/processed/<dataset>/ or pass "
+            "--data-path + --val-path."
+        )
     if args.smoke_test:
         train_s = train_s[:16]
         if train_t is not None:
@@ -984,29 +1601,51 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     device = _resolve_device(args.device) if args.task != "classical_xgb" else None
 
-    if args.task == "classical_xgb":
-        if train_t is None or val_t is None:
-            raise RuntimeError("classical_xgb requires a QM9-style target table")
-        metrics = run_classical(args, train_s, train_t, val_s, val_t)
-    else:
-        codec = TokenCodec(args.tokenizer)
-        codec.build_vocab(train_s)
-        if args.task == "qm9_intensive":
-            assert train_t is not None and val_t is not None
-            metrics = train_qm9_regression(args, codec, train_s, train_t, val_s, val_t, device)
+    import torch
+
+    try:
+        if args.task == "classical_xgb":
+            if train_t is None or val_t is None:
+                raise RuntimeError("classical_xgb requires a QM9-style target table")
+            metrics = run_classical(args, train_s, train_t, val_s, val_t)
         else:
-            metrics = train_language_model(args, codec, train_s, val_s, device)
+            codec = TokenCodec(args.tokenizer)
+            codec.build_vocab(train_s)
+            if args.task in REGRESSION_TASKS:
+                assert train_t is not None and val_t is not None
+                metrics = train_qm9_regression(args, codec, train_s, train_t, val_s, val_t, device)
+            else:
+                metrics = train_language_model(args, codec, train_s, val_s, device)
+    except BaseException as exc:  # noqa: BLE001 - re-raise after contextualising OOM
+        if _looks_like_cuda_oom(exc):
+            raise RuntimeError(_CUDA_OOM_HINT) from exc
+        raise
 
     metrics["task"] = args.task
     metrics["wall_time_sec"] = float(time.time() - t_start)
     metrics["data_is_synthetic"] = bool(is_synthetic)
     metrics["device"] = str(device) if device is not None else "cpu"
     metrics["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    metrics["dataset_name"] = dataset_name
+    metrics["target_names"] = list(args.target_names)
+    metrics.setdefault("amp_dtype", "none")
+    metrics.setdefault("grad_accum_steps", int(resolve_grad_accum_steps(args)))
+    metrics.setdefault("truncated_count", 0)
+    metrics.setdefault("truncated_frac", 0.0)
 
-    out_path = args.output_dir / f"{_run_name(args)}.json"
-    out_path.write_text(json.dumps(metrics, indent=2, default=_json_default) + "\n", encoding="utf-8")
-    print(json.dumps(metrics, indent=2, default=_json_default))
-    print(f"\nWROTE {out_path}")
+    run_name = _run_name(args)
+    wall_sec = float(time.time() - t_start)
+    compat_path, metrics_path, preds_path = _write_run_artifacts(
+        args, metrics, dataset_name, run_name, wall_sec
+    )
+    # ``metrics`` had internal prediction rows stripped in-place; re-read the
+    # serialized metrics for the console summary so it stays JSON-clean.
+    printable = json.loads(compat_path.read_text(encoding="utf-8"))
+    print(json.dumps(printable, indent=2, default=_json_default))
+    print(f"\nWROTE {compat_path}")
+    print(f"WROTE {metrics_path}")
+    if preds_path is not None:
+        print(f"WROTE {preds_path}")
     return 0
 
 
