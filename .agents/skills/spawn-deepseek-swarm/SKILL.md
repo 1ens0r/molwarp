@@ -68,3 +68,5 @@ Before pushing any worker branch, run all four checks in order:
    ```bash
    git push -u origin "worker/${USER}/${NAME}"
    ```
+
+5. **Update `README.md` Progress Board:** After each completed wave of worker reviews, update the `## Project Progress` section in `README.md` (Done / In Progress / To Do in plain language), then commit and push `README.md` to `origin`.
