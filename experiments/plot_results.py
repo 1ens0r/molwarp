@@ -413,6 +413,318 @@ def plot_fig4(results_dir: Path, figures_dir: Path, dpi: int = 300,
 
 
 # ---------------------------------------------------------------------------
+# Figures 5-8: Stage 2 failure diagnostics
+# ---------------------------------------------------------------------------
+
+STAGE2_ARTIFACT_NAMES = (
+    "stage3_autoresearch_input.parquet",
+    "partial_correlations.csv",
+    "qm9_intensive_vs_extensive.csv",
+    "c7h10o2_isomer_breakdown.csv",
+)
+
+RING_SPAN_BINS = ("[1..4]", "[5..10]", "[11..20]", "[21+]")
+PE_ORDER = ("rope", "alibi", "nope")
+
+
+def _resolve_stage2_dir(results_dir: Path, stage2_dir: Path | None = None) -> Path:
+    """Resolve the Stage 2 artifact directory, auto-detecting when omitted."""
+
+    if stage2_dir is not None:
+        return Path(stage2_dir)
+    for candidate in (Path(results_dir), Path(results_dir) / "stage2"):
+        if any((candidate / name).exists() for name in STAGE2_ARTIFACT_NAMES):
+            return candidate
+    return Path(results_dir)
+
+
+def _find_stage2_table(
+    stage2_dir: Path, results_dir: Path, names: Sequence[str]
+) -> Path | None:
+    for directory in (Path(stage2_dir), Path(results_dir), Path(results_dir) / "stage2"):
+        for name in names:
+            candidate = directory / name
+            if candidate.exists():
+                return candidate
+    return None
+
+
+def _per_molecule_stage2_frame(stage2_dir: Path, results_dir: Path) -> pd.DataFrame | None:
+    path = _find_stage2_table(
+        stage2_dir,
+        results_dir,
+        ["stage3_autoresearch_input.parquet"],
+    )
+    if path is not None:
+        try:
+            return pd.read_parquet(path)
+        except Exception:  # noqa: BLE001
+            return None
+
+    # Fall back to raw predictions plus a sibling feature dump when present.
+    features_path = _find_stage2_table(
+        stage2_dir, results_dir, ["stage2_predictions_with_features.parquet"]
+    )
+    if features_path is not None:
+        try:
+            return pd.read_parquet(features_path)
+        except Exception:  # noqa: BLE001
+            return None
+    for preds_path in sorted(Path(results_dir).glob("preds_*.parquet")):
+        try:
+            return pd.read_parquet(preds_path)
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _stage2_span_column(df: pd.DataFrame) -> str | None:
+    for name in ("ring_closure_jump_max", "ring_closure_stretch", "ring_span"):
+        if name in df.columns:
+            return name
+    return None
+
+
+def plot_fig5(results_dir: Path, stage2_dir: Path, figures_dir: Path, dpi: int = 300,
+              formats: Sequence[str] = ("png",)) -> Path | None:
+    """Error vs token ring-closure span for RoPE / ALiBi / NoPE."""
+
+    df = _per_molecule_stage2_frame(Path(stage2_dir), Path(results_dir))
+    if df is None or df.empty:
+        return None
+
+    pe_col = _first_col(df, ["arch_pos_enc", "pos_encoding", "pe"])
+    span_col = _stage2_span_column(df)
+    error_col = _first_col(df, ["abs_error"])
+    if pe_col is None or span_col is None or error_col is None:
+        return None
+
+    df = df.copy()
+    df[pe_col] = df[pe_col].astype(str).str.lower()
+    df = df[df[pe_col].isin(PE_ORDER)]
+    df[span_col] = pd.to_numeric(df[span_col], errors="coerce")
+    df[error_col] = pd.to_numeric(df[error_col], errors="coerce")
+    df = df.dropna(subset=[span_col, error_col])
+    if df.empty:
+        return None
+
+    df["_span_bin"] = pd.cut(
+        df[span_col],
+        bins=[-np.inf, 4.0, 10.0, 20.0, np.inf],
+        labels=list(RING_SPAN_BINS),
+    )
+    grouped = (
+        df.groupby([pe_col, "_span_bin"], observed=False)[error_col]
+        .agg(["mean", "std", "count"])
+        .reset_index()
+    )
+    if grouped.empty:
+        return None
+
+    fig, ax = plt.subplots(figsize=(7.6, 4.7))
+    labels = list(RING_SPAN_BINS)
+    x = np.arange(len(labels))
+    for index, pe in enumerate(PE_ORDER):
+        sub = grouped[grouped[pe_col] == pe]
+        if sub.empty:
+            continue
+        mapping = {str(row["_span_bin"]): row for _, row in sub.iterrows()}
+        means = np.array(
+            [mapping[label]["mean"] if label in mapping else np.nan for label in labels],
+            dtype=float,
+        )
+        stds = np.array(
+            [mapping[label]["std"] if label in mapping else np.nan for label in labels],
+            dtype=float,
+        )
+        color = PALETTE[index % len(PALETTE)]
+        ax.plot(x, means, marker="o", linewidth=1.9, color=color, label=pe.upper())
+        finite_std = np.where(np.isfinite(stds), stds, 0.0)
+        ax.fill_between(x, means - finite_std, means + finite_std, color=color,
+                        alpha=0.13, linewidth=0)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    ax.set_xlabel("Token ring-closure span (bonds)")
+    ax.set_ylabel("Mean per-molecule error")
+    ax.set_title("Error vs ring-closure span by positional encoding")
+    ax.legend(title="Positional encoding", ncol=3)
+    ax.grid(axis="y", zorder=0)
+    return _save(fig, figures_dir, "fig5_error_vs_ring_span_pe", dpi, formats)
+
+
+def plot_fig6(results_dir: Path, stage2_dir: Path, figures_dir: Path, dpi: int = 300,
+              formats: Sequence[str] = ("png",)) -> Path | None:
+    """Confound-controlled partial-correlation heatmap (metric x target)."""
+
+    path = _find_stage2_table(
+        stage2_dir, results_dir, ["partial_correlations.csv"]
+    )
+    if path is None:
+        return None
+    try:
+        df = pd.read_csv(path)
+    except Exception:  # noqa: BLE001
+        return None
+    if df.empty or "metric" not in df.columns or "target" not in df.columns:
+        return None
+
+    scope_col = "seed_scope" if "seed_scope" in df.columns else (
+        "scope" if "scope" in df.columns else None
+    )
+    if scope_col is not None:
+        all_rows = df[df[scope_col].astype(str) == "all"]
+        if not all_rows.empty:
+            df = all_rows
+
+    pivot = df.pivot_table(
+        index="metric", columns="target", values="partial_correlation", aggfunc="mean"
+    )
+    if pivot.empty:
+        return None
+    values = pivot.to_numpy(dtype=float)
+    finite = values[np.isfinite(values)]
+    limit = float(np.max(np.abs(finite))) if finite.size else 1.0
+    limit = max(limit, 1e-9)
+
+    fig, ax = plt.subplots(
+        figsize=(max(5.6, 1.0 * pivot.shape[1] + 3.4), max(3.8, 0.5 * pivot.shape[0] + 2.4))
+    )
+    im = ax.imshow(values, aspect="auto", cmap="RdBu_r", vmin=-limit, vmax=limit)
+    ax.set_xticks(np.arange(pivot.shape[1]))
+    ax.set_xticklabels([str(c) for c in pivot.columns], rotation=30, ha="right")
+    ax.set_yticks(np.arange(pivot.shape[0]))
+    ax.set_yticklabels([str(i) for i in pivot.index])
+    ax.set_xlabel("Error target")
+    ax.set_ylabel("Distortion metric")
+    ax.grid(False)
+    if values.size and values.shape[0] * values.shape[1] <= 144:
+        for i in range(values.shape[0]):
+            for j in range(values.shape[1]):
+                val = values[i, j]
+                if np.isfinite(val):
+                    ax.text(j, i, f"{val:.2f}", ha="center", va="center", fontsize=8,
+                            color="white" if abs(val) > 0.55 * limit else "black")
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
+    cbar.set_label("Partial correlation (residualized)")
+    ax.set_title("Confound-controlled partial correlations")
+    return _save(fig, figures_dir, "fig6_partial_correlation_heatmap", dpi, formats)
+
+
+def plot_fig7(results_dir: Path, stage2_dir: Path, figures_dir: Path, dpi: int = 300,
+              formats: Sequence[str] = ("png",)) -> Path | None:
+    """QM9 intensive vs extensive (vs C7H10O2 isomer) error bars."""
+
+    path = _find_stage2_table(
+        stage2_dir, results_dir, ["qm9_intensive_vs_extensive.csv"]
+    )
+    if path is None:
+        return None
+    try:
+        df = pd.read_csv(path)
+    except Exception:  # noqa: BLE001
+        return None
+    if df.empty or "target_class" not in df.columns or "mean_abs_error" not in df.columns:
+        return None
+
+    df = df.copy()
+    df["mean_abs_error"] = pd.to_numeric(df["mean_abs_error"], errors="coerce")
+    grouped = (
+        df.dropna(subset=["mean_abs_error"])
+        .groupby("target_class")["mean_abs_error"]
+        .agg(["mean", "std", "count"])
+        .reset_index()
+    )
+    if grouped.empty:
+        return None
+
+    preferred = ["intensive", "extensive", "c7h10o2_isomer", "other"]
+    grouped["_order"] = grouped["target_class"].map(
+        {name: index for index, name in enumerate(preferred)}
+    ).fillna(len(preferred))
+    grouped = grouped.sort_values(["_order", "target_class"])
+    labels = grouped["target_class"].astype(str).tolist()
+    means = grouped["mean"].to_numpy(dtype=float)
+    stds = grouped["std"].fillna(0.0).to_numpy(dtype=float)
+
+    fig, ax = plt.subplots(figsize=(7.0, 4.4))
+    x = np.arange(len(labels))
+    ax.bar(x, means, yerr=stds, capsize=4, zorder=3,
+           color=[PALETTE[i % len(PALETTE)] for i in x], edgecolor="white")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=18, ha="right")
+    ax.set_ylabel("Mean absolute error")
+    ax.set_title("QM9 intensive vs extensive (and C7H10O2 isomer) targets")
+    ax.grid(axis="y", zorder=0)
+    return _save(fig, figures_dir, "fig7_qm9_intensive_vs_extensive", dpi, formats)
+
+
+def plot_fig8(results_dir: Path, stage2_dir: Path, figures_dir: Path, dpi: int = 300,
+              formats: Sequence[str] = ("png",)) -> Path | None:
+    """C7H10O2 isomer error breakdown."""
+
+    path = _find_stage2_table(
+        stage2_dir, results_dir, ["c7h10o2_isomer_breakdown.csv"]
+    )
+    if path is not None:
+        try:
+            df = pd.read_csv(path)
+        except Exception:  # noqa: BLE001
+            df = pd.DataFrame()
+    else:
+        df = pd.DataFrame()
+
+    if df.empty:
+        fallback = _find_stage2_table(
+            stage2_dir, results_dir, ["qm9_intensive_vs_extensive.csv"]
+        )
+        if fallback is None:
+            return None
+        try:
+            df = pd.read_csv(fallback)
+        except Exception:  # noqa: BLE001
+            return None
+        if "target_class" not in df.columns:
+            return None
+        df = df[df["target_class"].astype(str) == "c7h10o2_isomer"]
+    if df.empty or "canonical_smiles" not in df.columns or "mean_abs_error" not in df.columns:
+        return None
+
+    df = df.copy()
+    df["mean_abs_error"] = pd.to_numeric(df["mean_abs_error"], errors="coerce")
+    grouped = (
+        df.dropna(subset=["mean_abs_error"])
+        .groupby("canonical_smiles")["mean_abs_error"]
+        .mean()
+        .sort_values(ascending=False)
+        .head(20)
+    )
+    if grouped.empty:
+        return None
+
+    labels = list(grouped.index)
+    values = grouped.to_numpy(dtype=float)
+    fig, ax = plt.subplots(figsize=(max(6.4, 0.55 * len(labels) + 2.5), 4.4))
+    x = np.arange(len(labels))
+    ax.bar(x, values, zorder=3,
+           color=[PALETTE[i % len(PALETTE)] for i in x], edgecolor="white")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, rotation=55, ha="right", fontsize=7)
+    ax.set_ylabel("Mean absolute error")
+    ax.set_title("C7H10O2 isomer error breakdown")
+    ax.grid(axis="y", zorder=0)
+    return _save(fig, figures_dir, "fig8_c7h10o2_isomer_breakdown", dpi, formats)
+
+
+STAGE2_FIGURES = (
+    ("fig5_error_vs_ring_span_pe", plot_fig5),
+    ("fig6_partial_correlation_heatmap", plot_fig6),
+    ("fig7_qm9_intensive_vs_extensive", plot_fig7),
+    ("fig8_c7h10o2_isomer_breakdown", plot_fig8),
+)
+
+
+# ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
 
@@ -429,6 +741,7 @@ def generate_all_plots(
     figures_dir: Path = DEFAULT_FIGURES_DIR,
     dpi: int = 300,
     formats: Sequence[str] = ("png",),
+    stage2_dir: Path | None = None,
 ) -> dict[str, str]:
     """Render every figure whose data exists. Returns ``{name: path}``."""
     _configure_style()
@@ -446,6 +759,20 @@ def generate_all_plots(
         else:
             generated[name] = str(out)
             print(f"[plot_results] wrote {out}")
+
+    resolved_stage2 = _resolve_stage2_dir(results_dir, stage2_dir)
+    for name, func in STAGE2_FIGURES:
+        try:
+            out = func(results_dir, resolved_stage2, figures_dir, dpi=dpi, formats=formats)
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"[plot_results] {name}: skipped ({exc})\n")
+            continue
+        if out is None:
+            sys.stderr.write(f"[plot_results] {name}: no matching data, skipped\n")
+        else:
+            generated[name] = str(out)
+            print(f"[plot_results] wrote {out}")
+
     if not generated:
         print("[plot_results] no figures generated (results directory has no usable data yet).")
     return generated
@@ -455,6 +782,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Render molwarp publication figures from result artifacts.")
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     parser.add_argument("--figures-dir", type=Path, default=DEFAULT_FIGURES_DIR)
+    parser.add_argument("--stage2-dir", type=Path, default=None,
+                        help="Stage 2 diagnostics directory (auto-detected under --results-dir).")
     parser.add_argument("--dpi", type=int, default=300)
     parser.add_argument("--formats", nargs="+", default=["png"], help="Output formats, e.g. png pdf svg.")
     return parser
@@ -462,7 +791,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    generate_all_plots(args.results_dir, args.figures_dir, dpi=args.dpi, formats=tuple(args.formats))
+    generate_all_plots(
+        args.results_dir,
+        args.figures_dir,
+        dpi=args.dpi,
+        formats=tuple(args.formats),
+        stage2_dir=args.stage2_dir,
+    )
     return 0
 
 
