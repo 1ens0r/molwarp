@@ -1,0 +1,47 @@
+{
+  "butina_cutoff": 0.4,
+  "counts": {
+    "duplicate": 14,
+    "invalid": 0,
+    "total_input": 284,
+    "train": 204,
+    "val": 66,
+    "valid_unique": 270
+  },
+  "files": {
+    "track_a_val": "autoresearch/splits/track_a_val.smi",
+    "track_b_train": "autoresearch/splits/track_b_train.jsonl",
+    "track_b_val": "autoresearch/splits/track_b_val.jsonl"
+  },
+  "fp_bits": 2048,
+  "fp_radius": 2,
+  "macrocycle_total": 33,
+  "macrocycle_train": 25,
+  "macrocycle_val": 8,
+  "method": "scaffold",
+  "overlap": {
+    "canonical_smiles": 0,
+    "group": 0,
+    "inchikey": 0,
+    "scaffold": 0
+  },
+  "seed": 42,
+  "strata": {
+    "all": {
+      "bridged_spiro": 38,
+      "macrocycle": 33,
+      "stereo": 58
+    },
+    "train": {
+      "bridged_spiro": 29,
+      "macrocycle": 25,
+      "stereo": 38
+    },
+    "val": {
+      "bridged_spiro": 9,
+      "macrocycle": 8,
+      "stereo": 20
+    }
+  },
+  "val_fraction": 0.2
+}
