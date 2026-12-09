@@ -1,0 +1,18 @@
+# Python / build / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Autoresearch runtime ledgers & scratch artifacts (must survive `git reset --hard`)
+autoresearch/results_*.tsv
+autoresearch/run.log
+autoresearch/artifacts/
+autoresearch/.lock
