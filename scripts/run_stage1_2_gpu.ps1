@@ -12,8 +12,8 @@
 #
 # Environment overrides:
 #   DEVICE, PRESET, BATCH_SIZE (alias MOLWARP_MICRO_BATCH), EFFECTIVE_BATCH_SIZE,
-#   MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC, DATA_DIR, OUT_DIR, FIGURES_DIR, FORCE,
-#   OFFLINE, AMP, SEED, SKIP_DATA_CHECK
+#   MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC, N_BOOTSTRAP, DATA_DIR, OUT_DIR, FIGURES_DIR,
+#   STAGE2_DIR, FORCE, OFFLINE, AMP, SEED, SKIP_DATA_CHECK
 
 # "Continue" so one bad arm / a warning on stderr does not abort a multi-hour
 # suite. Correctness is enforced with explicit $LASTEXITCODE checks.
@@ -67,16 +67,29 @@ else { $BatchSize = Get-EnvOrDefault "BATCH_SIZE" "16" }
 $EffectiveBatchSize = [Environment]::GetEnvironmentVariable("EFFECTIVE_BATCH_SIZE")
 if ($null -eq $EffectiveBatchSize) { $EffectiveBatchSize = "" }
 $MaxSeqLen = Get-EnvOrDefault "MAX_SEQ_LEN" "192"
-$IsoFlops = Get-EnvOrDefault "ISO_FLOPS" "5e12"
-$BudgetSec = Get-EnvOrDefault "BUDGET_SEC" "180"
+# ISO_FLOPS/BUDGET_SEC/N_BOOTSTRAP defaults are mode-aware: the smoke run must
+# finish in <3 min on an RTX 4050 while still exercising every diagnostic path.
+$IsoFlops = [Environment]::GetEnvironmentVariable("ISO_FLOPS")
+$BudgetSec = [Environment]::GetEnvironmentVariable("BUDGET_SEC")
+$NBootstrap = [Environment]::GetEnvironmentVariable("N_BOOTSTRAP")
 $Amp = Get-EnvOrDefault "AMP" "auto"
 $Seed = Get-EnvOrDefault "SEED" "0"
 $DataDir = Get-EnvOrDefault "DATA_DIR" (Join-Path $Root "data")
 $OutDir = Get-EnvOrDefault "OUT_DIR" (Join-Path $Root "experiments\results")
 $FiguresDir = Get-EnvOrDefault "FIGURES_DIR" (Join-Path $Root "experiments\figures")
+$Stage2Dir = Get-EnvOrDefault "STAGE2_DIR" (Join-Path $OutDir "stage2")
 $Force = Get-EnvOrDefault "FORCE" "0"
 $Offline = Get-EnvOrDefault "OFFLINE" "0"
 $SkipDataCheck = Get-EnvOrDefault "SKIP_DATA_CHECK" "0"
+if ($Mode -eq "smoke") {
+    if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "2e10" }
+    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "45" }
+    if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "200" }
+} else {
+    if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "5e12" }
+    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "180" }
+    if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "1000" }
+}
 $LogDir = Join-Path $OutDir "logs"
 $Stamp = Get-Date -Format "yyyyMMdd_HHmmss"
 
@@ -88,11 +101,12 @@ if ($null -eq $ValPath) { $ValPath = "" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 New-Item -ItemType Directory -Force -Path $FiguresDir | Out-Null
+New-Item -ItemType Directory -Force -Path $Stage2Dir | Out-Null
 
 Write-Host "=== molwarp Stage 1-2 GPU suite ==="
 Write-Host "mode=$Mode device=$Device preset=$Preset batch=$BatchSize max_seq_len=$MaxSeqLen"
-Write-Host "effective_batch=$EffectiveBatchSize amp=$Amp iso_flops=$IsoFlops budget=${BudgetSec}s"
-Write-Host "data_dir=$DataDir out=$OutDir force=$Force offline=$Offline"
+Write-Host "effective_batch=$EffectiveBatchSize amp=$Amp iso_flops=$IsoFlops budget=${BudgetSec}s n_bootstrap=$NBootstrap"
+Write-Host "data_dir=$DataDir out=$OutDir stage2=$Stage2Dir force=$Force offline=$Offline"
 
 $script:Failures = 0
 
@@ -183,28 +197,34 @@ function Invoke-ArmForce {
 }
 
 function Invoke-Postprocess {
+    $agg = Join-Path $Root "experiments\aggregate_results.py"
+    if (Test-Path $agg) {
+        Invoke-Py "aggregate_results" $agg @("--results-dir", $OutDir) | Out-Null
+    } else {
+        Write-Host "[skip] experiments/aggregate_results.py not present"
+    }
     $diag = Join-Path $Root "experiments\diagnose_failures.py"
     if (Test-Path $diag) {
-        Invoke-Py "diagnose_failures" $diag @("--results-dir", $OutDir) | Out-Null
+        Invoke-Py "diagnose_failures" $diag @(
+            "--results-dir", $OutDir, "--out-dir", $Stage2Dir, "--n-bootstrap", $NBootstrap) | Out-Null
     } else {
         Write-Host "[skip] experiments/diagnose_failures.py not present"
     }
     $plot = Join-Path $Root "experiments\plot_results.py"
     if (Test-Path $plot) {
-        Invoke-Py "plot_results" $plot @("--results-dir", $OutDir, "--figures-dir", $FiguresDir) | Out-Null
+        Invoke-Py "plot_results" $plot @(
+            "--results-dir", $OutDir, "--figures-dir", $FiguresDir, "--stage2-dir", $Stage2Dir) | Out-Null
     } else {
         Write-Host "[skip] experiments/plot_results.py not present"
     }
 }
 
 function Invoke-Bundle {
-    $stage2 = Join-Path $Root "results"
-    New-Item -ItemType Directory -Force -Path $stage2 | Out-Null
-    $archive = Join-Path $stage2 "stage2_bundle_$Stamp.zip"
-    $srcResults = Join-Path $Root "experiments\results"
-    $srcFigures = Join-Path $Root "experiments\figures"
+    $stage2Root = Join-Path $Root "results"
+    New-Item -ItemType Directory -Force -Path $stage2Root | Out-Null
+    $archive = Join-Path $stage2Root "stage2_bundle_$Stamp.zip"
     try {
-        Compress-Archive -Path $srcResults, $srcFigures -DestinationPath $archive -Force
+        Compress-Archive -Path $OutDir, $Stage2Dir, $FiguresDir -DestinationPath $archive -Force
     } catch {
         Compress-Archive -Path $OutDir -DestinationPath $archive -Force
     }
@@ -214,13 +234,17 @@ function Invoke-Bundle {
 function Invoke-Smoke {
     Invoke-PrepareDatasets
     Invoke-Preflight
-    Invoke-Arm "smoke__qm9_c7h10o2__regression__canonical__rope__causal__${Preset}" "qm9_c7h10o2" @(
+    Invoke-Arm "smoke__qm9_c7h10o2__qm9_intensive__canonical__rope__causal__${Preset}" "qm9_c7h10o2" @(
         "--task", "qm9_intensive", "--tokenizer", "canonical", "--pos-encoding", "rope",
         "--arch", "causal", "--targets", "gap,mu,r2,u0")
-    Invoke-Arm "smoke__qm9_scaffold__lm__rcm__rope__causal__${Preset}" "qm9_scaffold" @(
-        "--task", "causal_lm", "--tokenizer", "rcm", "--pos-encoding", "rope", "--arch", "causal")
-    Invoke-Arm "smoke__zinc250k__xgb__${Preset}" "zinc250k" @(
-        "--task", "classical_xgb", "--tokenizer", "canonical_smiles", "--pos-encoding", "rope", "--arch", "causal")
+    Invoke-Arm "smoke__qm9_c7h10o2__qm9_intensive__rcm__nope__mlm__${Preset}" "qm9_c7h10o2" @(
+        "--task", "qm9_intensive", "--tokenizer", "rcm", "--pos-encoding", "nope",
+        "--arch", "mlm", "--targets", "gap,mu,r2,u0")
+    Invoke-Arm "smoke__qm9_c7h10o2__classical_xgb__${Preset}" "qm9_c7h10o2" @(
+        "--task", "classical_xgb", "--tokenizer", "canonical_smiles", "--pos-encoding", "rope",
+        "--arch", "causal", "--targets", "gap,mu,r2,u0")
+    Invoke-Arm "smoke__zinc250k__causal_lm__canonical__rope__causal__${Preset}" "zinc250k" @(
+        "--task", "causal_lm", "--tokenizer", "canonical", "--pos-encoding", "rope", "--arch", "causal")
     Invoke-Postprocess
 }
 
@@ -244,6 +268,7 @@ function Invoke-CausalPriority {
         Invoke-ArmForce "qm9_c7h10o2__classical_xgb__s${xseed}" "qm9_c7h10o2" $xseed
     }
     Invoke-Postprocess
+    Invoke-Bundle
 }
 
 function Invoke-FullBaselines {
