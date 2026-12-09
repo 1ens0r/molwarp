@@ -1,72 +1,48 @@
 ---
 name: spawn-deepseek-swarm
-description: Spawn, monitor, steer, review, and push parallel OpenCode (DeepSeek) workers in isolated Herdr git worktrees. Use for all implementation work in src/ and experiments/.
+description: Spawn, monitor, steer, review, and push parallel OpenCode (DeepSeek) workers inside isolated git worktrees using herdr-core (hc). Use for all implementation work in src/ and experiments/.
 ---
 
-# Spawn DeepSeek Swarm (`herdr`)
+# Parallel DeepSeek Swarm Protocol (`herdr-core` / `hc`)
 
-Use this skill to delegate implementation work in `src/` and `experiments/` to parallel OpenCode (DeepSeek) workers running in isolated Herdr git worktrees.
+## First Step
+Run `hc --skill` once if you need the full live `hc` CLI reference. Your own orchestrator terminal ID is in `$HC_TERMINAL_ID` (fallback name: `lead`).
 
-You may spawn as many parallel workers back-to-back as needed for independent modules.
-
-## 1. Spawn a Worker
-
-Set `NAME` to a short, descriptive identifier for the module or task (e.g., `warp-kernel`), and create an isolated worktree, start an `opencode` agent in its pane, and send its initial prompt:
+## 1. Spawn N Parallel Workers in Isolated Git Worktrees
+Ensure `docs/MATH_SPEC.md` and `tests/invariants/` are committed on `main` first. Launch all independent workers back-to-back in a single shell call so they run concurrently and appear live in Herdr Android:
 
 ```bash
-NAME="worker-name"
+spawn_worker() {
+  local NAME="$1"
+  local TASK="$2"
+  local BRANCH="worker/${USER}/${NAME}"
+  local WT_DIR="../molwarp-wt-${NAME}"
 
-PANE_ID=$(herdr worktree create \
-  --branch "worker/${USER}/${NAME}" \
-  --label "${NAME}" \
-  --no-focus | jq -r '.root_pane.pane_id')
-
-herdr agent start "${NAME}" --kind opencode --pane "${PANE_ID}"
-
-herdr agent prompt "${NAME}" "<clear task specification, target files in src/ or experiments/, and acceptance criteria (including pytest)>"
+  # Clean up stale worktree directory or branch only if explicitly requested; otherwise fail fast
+  git worktree add "$WT_DIR" -b "$BRANCH" main
+  hc run --bg --name "${NAME}" --cwd "$WT_DIR" opencode --prompt \
+    "${TASK} Follow AGENTS.md strictly. Do NOT touch tests/invariants/. When finished or blocked, run: hc send ${HC_TERMINAL_ID:-lead} \"REPORT ${NAME}: <STATUS + commit pass/fail pytest sha>\""
+}
 ```
 
-Repeat these commands back-to-back with distinct `NAME` values to launch multiple independent workers in parallel.
+## 2. Monitor, Wait, and Steer (Never Use `sleep` Loops)
+- List all active terminals and states: `hc ls`
+- Inspect a single worker's state (`working` / `done` / `idle` / `blocked`): `hc get <name>`
+- Wait for all spawned child workers to finish: `hc wait --children all`
+- Read recent output without bloating context: `hc read <name> --lines 40`
+- Steer a running worker mid-task or send PR review feedback:
+  `hc send <name> "Fix edge case X per MATH_SPEC.md and re-run pytest."`
+- Confirm a blocked prompt if needed: `hc keys <name> enter`
 
-## 2. Monitor Workers
-
-Check active workers, wait for completion, or inspect recent output:
-
-```bash
-herdr agent list
-herdr agent wait "${NAME}"
-herdr agent read "${NAME}" --source recent-unwrapped --lines 40
-```
-
-## 3. Steer a Worker
-
-Send follow-up instructions or course corrections to a running or waiting worker:
-
-```bash
-herdr agent prompt "${NAME}" "<follow-up instruction or fix>"
-```
-
-## 4. Review-Then-Push-for-Merge Gate
-
-Before pushing any worker branch, run all four checks in order:
-
-1. **Protect invariant tests:** Confirm no files under `tests/invariants/` were modified on the worker branch:
+## 3. Zero-Trust Review, Push-for-Merge, and Cleanup Gate
+Before pushing `worker/${USER}/${NAME}`:
+1. Confirm `git diff main..worker/${USER}/${NAME} -- tests/invariants/` is strictly EMPTY.
+2. Audit `git diff --stat` and targeted `src/` / `experiments/` hunks against `docs/MATH_SPEC.md` for silent ML/chemoinformatics bugs (RDKit stereo/atom-index errors, split leakage, iso-epoch vs. iso-FLOPs bugs).
+3. Confirm `pytest` passed inside `../molwarp-wt-${NAME}`.
+4. If anything fails, steer the worker with `hc send <name> ...` — do NOT fix `src/` code yourself.
+5. Push the verified branch: `git push -u origin "worker/${USER}/${NAME}"` and report it to the user as **READY TO MERGE**.
+6. Once merged or discarded, clean up cleanly:
    ```bash
-   git diff main..worker/${USER}/${NAME} -- tests/invariants/
+   hc kill <name> && hc rm <name>
+   git worktree remove "../molwarp-wt-${NAME}"
    ```
-   This output must be empty.
-
-2. **Inspect changes:** Review `git diff --stat` and targeted hunks in `src/` and `experiments/`:
-   ```bash
-   git diff --stat main..worker/${USER}/${NAME}
-   git diff main..worker/${USER}/${NAME} -- src/ experiments/
-   ```
-
-3. **Verify tests:** Confirm `pytest` passed inside the worker's worktree.
-
-4. **Push verified branch:** Push the branch to `origin` and report a concise ready-to-merge branch/PR summary to the user (never force-push `main`):
-   ```bash
-   git push -u origin "worker/${USER}/${NAME}"
-   ```
-
-5. **Update `README.md` Progress Board:** After each completed wave of worker reviews, update the `## Project Progress` section in `README.md` (Done / In Progress / To Do in plain language), then commit and push `README.md` to `origin`.

@@ -34,7 +34,7 @@ Every run MUST log exact training tokens processed, sequence length distribution
 - Gain `< 0.2%` requiring unstable hyperparameter hacks or undocumented tricks -> **DISCARD**.
 
 ## Execution Protocol & Budget
-- **Default Cap:** `MAX_ITERS=20` per DeepSeek Herdr worker batch (designed for parallel/overnight worker loops with orchestrator auditing between batches).
+- **Default Cap:** `MAX_ITERS=20` per DeepSeek `herdr-core` (`hc`) worker batch (designed for parallel/overnight worker loops with orchestrator auditing between batches).
 - **Run Command:**
   ```bash
   timeout 600 python3 autoresearch/eval_track_b.py > autoresearch/run.log 2>&1

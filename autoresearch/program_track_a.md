@@ -36,7 +36,7 @@ Target: Beat all frozen baselines (**Canonical SMILES**, **SPE**, **SAFE**, **SE
 - Marginal gain (`< 0.2%` improvement) requiring brittle regexes, molecule-specific special cases, or unreadable complexity -> **DISCARD**.
 
 ## Execution Protocol & Budget
-- **Default Cap:** `MAX_ITERS=12` per direct Gemini 4 Neon `/goal` batch (or `MAX_ITERS=20` per parallel Herdr DeepSeek worker batch).
+- **Default Cap:** `MAX_ITERS=12` per direct Gemini 4 Neon `/goal` batch (or `MAX_ITERS=20` per parallel `herdr-core` (`hc`) DeepSeek worker batch).
 - **Subprocess Timeout:** `timeout 600 python3 autoresearch/eval_track_a.py > autoresearch/run.log 2>&1`
 - **Grep-Only Inspection:**
   ```bash

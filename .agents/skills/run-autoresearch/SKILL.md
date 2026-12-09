@@ -1,6 +1,6 @@
 ---
 name: run-autoresearch
-description: Run Karpathy-style autonomous hypothesis-edit-eval-keep/revert optimization loops for molwarp. Supports Mode 1 (direct Gemini 4 Neon /goal Track A CPU tokenizer search) and Mode 2 (parallel Herdr OpenCode DeepSeek worker swarms for Track A/B multi-hypothesis and fixed-budget GPU search).
+description: Run Karpathy-style autonomous hypothesis-edit-eval-keep/revert optimization loops for molwarp. Supports Mode 1 (direct Gemini 4 Neon /goal Track A CPU tokenizer search) and Mode 2 (parallel herdr-core (hc) OpenCode DeepSeek worker swarms for Track A/B multi-hypothesis and fixed-budget GPU search).
 ---
 
 # Run Autoresearch (`molwarp`)
@@ -60,9 +60,9 @@ grep -E "^(val_metric|baseline_metric|delta_pct|invariants_pass|flops_or_ms_per_
 
 ---
 
-## Mode 2 — Parallel Herdr DeepSeek Autoresearch Swarm (Track B / Multi-Hypothesis Search)
+## Mode 2 — Parallel `herdr-core` (`hc`) DeepSeek Autoresearch Swarm (Track B / Multi-Hypothesis Search)
 
-Use `herdr` to spawn `K` independent OpenCode (DeepSeek) workers in isolated git worktrees, assigning each worker a distinct hypothesis family for `MAX_ITERS=20`.
+Use `hc` to spawn `K` independent OpenCode (DeepSeek) workers in isolated git worktrees, assigning each worker a distinct hypothesis family for `MAX_ITERS=20`.
 
 ### 1. Spawn Parallel Hypothesis Workers
 ```bash
@@ -72,18 +72,16 @@ for SPEC in \
   "auto-spectral:Track A — Spectral Fiedler & tree-decomposition orderings:autoresearch/program_track_a.md" \
   "auto-frag:Track A — Fragment-boundary & ring-closure attachment encoding:autoresearch/program_track_a.md"; do
   IFS=":" read -r NAME HYPOTHESIS PROGRAM <<< "${SPEC}"
-  PANE_ID=$(herdr worktree create \
-    --branch "worker/${USER}/${NAME}" \
-    --label "${NAME}" \
-    --no-focus | jq -r '.root_pane.pane_id')
-  herdr agent start "${NAME}" --kind opencode --pane "${PANE_ID}"
-  herdr agent prompt "${NAME}" "Read ${PROGRAM} and AGENTS.md. Run MAX_ITERS=20 autoresearch iterations exploring: ${HYPOTHESIS}. Log to autoresearch/results_${NAME}.tsv. Edit ONLY the single allowed target file, run eval quietly to autoresearch/run.log, revert non-improving commits with git reset --hard HEAD~1, and end with the 6-line handoff block."
+  WT_DIR="../molwarp-wt-${NAME}"
+  git worktree add "$WT_DIR" -b "worker/${USER}/${NAME}" main
+  hc run --bg --name "${NAME}" --cwd "$WT_DIR" opencode --prompt \
+    "Read ${PROGRAM} and AGENTS.md. Run MAX_ITERS=20 autoresearch iterations exploring: ${HYPOTHESIS}. Log to autoresearch/results_${NAME}.tsv. Edit ONLY the single allowed target file, run eval quietly to autoresearch/run.log, revert non-improving commits with git reset --hard HEAD~1, and end with the 6-line handoff block. Report with: hc send ${HC_TERMINAL_ID:-lead} \"REPORT ${NAME}: <STATUS + best commit + val_metric>\""
 done
 ```
 *(For Track B fixed-budget 5-min GPU model search, point workers at `autoresearch/program_track_b.md` and `autoresearch/eval_track_b.py`.)*
 
 ### 2. Wait Idle & Audit Settled Worktrees
-Keep the orchestrator idle while workers grind (`herdr agent list` / `herdr agent wait "${NAME}"`). Once settled:
+Keep the orchestrator idle while workers grind (`hc ls` / `hc get "${NAME}"` / `hc wait --children all`). Once settled:
 1. Run the anti-reward-hacking auditor on each worker's worktree:
    ```bash
    python3 autoresearch/audit_branch.py \
