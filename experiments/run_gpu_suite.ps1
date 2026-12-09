@@ -10,7 +10,7 @@
 #
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
-#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED,
+#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED, RUN_MECHANISTIC_PROBE,
 #   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
 
@@ -181,6 +181,39 @@ Invoke-TrainBaseline -Name $controlName -ExtraArgs @(
     "--arch", $ControlArch,
     "--freeze-encoder"
 )
+
+# ---------------------------------------------------------------------------
+# Mechanistic probe (Fig 3): retrain PE x mask arms and measure attention mass
+# vs molecular graph distance. Costs one extra matched-budget run per arm.
+# ---------------------------------------------------------------------------
+$RunProbe = Get-EnvOrDefault "RUN_MECHANISTIC_PROBE" "1"
+if ($RunProbe -ne "0") {
+    Write-Host "--- Mechanistic PE x mask probe (Fig 3) @ $IsoFlops FLOPs ---"
+    $probeScript = Join-Path $Root "experiments\mechanistic_probe.py"
+    $probeLog = Join-Path $LogDir "mechanistic_probe.log"
+    if (Test-Path $probeScript) {
+        & $PythonExe @PythonLeadArgs $probeScript `
+            --tokenizer $ControlTokenizer `
+            --preset $Preset `
+            --device $Device `
+            --iso-flops $IsoFlops `
+            --budget-sec $BudgetSec `
+            --max-seq-len $MaxSeqLen `
+            --batch-size $BatchSize `
+            --seed $Seed `
+            --out-dir $OutDir 2>&1 | Out-File -FilePath $probeLog -Encoding utf8
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "[ok ] mechanistic_probe.py"
+        } else {
+            Write-Host "[FAIL] mechanistic_probe.py (see $probeLog)"
+            $script:Failures += 1
+        }
+    } else {
+        Write-Host "[skip] experiments/mechanistic_probe.py not present"
+    }
+} else {
+    Write-Host "[skip] mechanistic probe disabled (RUN_MECHANISTIC_PROBE=0)"
+}
 
 # ---------------------------------------------------------------------------
 # Figures.

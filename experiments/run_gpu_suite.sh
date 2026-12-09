@@ -11,7 +11,7 @@
 #
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
-#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED,
+#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED, RUN_MECHANISTIC_PROBE,
 #   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
 set -euo pipefail
@@ -142,6 +142,37 @@ name="causal_lm__${CONTROL_TOKENIZER}__${CONTROL_POS}__${CONTROL_ARCH}__${PRESET
 train_baseline "$name" \
   --task causal_lm --tokenizer "$CONTROL_TOKENIZER" \
   --pos-encoding "$CONTROL_POS" --arch "$CONTROL_ARCH" --freeze-encoder
+
+# ---------------------------------------------------------------------------
+# Mechanistic probe (Fig 3): retrain PE x mask arms and measure attention mass
+# vs molecular graph distance.
+# ---------------------------------------------------------------------------
+if [[ "${RUN_MECHANISTIC_PROBE:-1}" != "0" ]]; then
+  echo "--- Mechanistic PE x mask probe (Fig 3) @ $ISO_FLOPS FLOPs ---"
+  if [[ -f "$ROOT/experiments/mechanistic_probe.py" ]]; then
+    # shellcheck disable=SC2086
+    if $PYTHON experiments/mechanistic_probe.py \
+        --tokenizer "$CONTROL_TOKENIZER" \
+        --preset "$PRESET" \
+        --device "$DEVICE" \
+        --iso-flops "$ISO_FLOPS" \
+        --budget-sec "$BUDGET_SEC" \
+        --max-seq-len "$MAX_SEQ_LEN" \
+        --batch-size "$BATCH_SIZE" \
+        --seed "$SEED" \
+        --out-dir "$OUT_DIR" \
+        > "$LOG_DIR/mechanistic_probe.log" 2>&1; then
+      echo "[ok ] mechanistic_probe.py"
+    else
+      echo "[FAIL] mechanistic_probe.py (see $LOG_DIR/mechanistic_probe.log)"
+      FAILURES=$((FAILURES + 1))
+    fi
+  else
+    echo "[skip] experiments/mechanistic_probe.py not present"
+  fi
+else
+  echo "[skip] mechanistic probe disabled (RUN_MECHANISTIC_PROBE=0)"
+fi
 
 # ---------------------------------------------------------------------------
 # Figures.

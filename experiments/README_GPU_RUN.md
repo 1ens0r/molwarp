@@ -126,9 +126,12 @@ The suite runs, in order:
 3. **Classical control** — ECFP4 + RDKit 2D descriptors + XGBoost.
 4. **Random-encoder control** — `--freeze-encoder` (frozen embedding + blocks,
    trainable LM head only).
-5. `experiments/aggregate_results.py --results-dir $OUT_DIR` — folds the per-arm
+5. **Mechanistic probe (Fig 3)** — `mechanistic_probe.py` retrains each PE × mask
+   arm at the same budget and measures the share of attention mass on atom-tokens
+   at graph distance 1, 2, 3, 4, ≥5. Disable with `RUN_MECHANISTIC_PROBE=0`.
+6. `experiments/aggregate_results.py --results-dir $OUT_DIR` — folds the per-arm
    JSONs into `causal_isolation.csv`, `pe_mask_ablation.csv`, `suite_summary.csv`.
-6. `experiments/plot_results.py --results-dir $OUT_DIR` — regenerate figures.
+7. `experiments/plot_results.py --results-dir $OUT_DIR` — regenerate figures.
 
 Every run reports `stop_reason` (`iso_flops`, `max_steps`, or `wall_clock`). The
 `--iso-flops` budget is a hard cap: no step is started if it would push
@@ -156,6 +159,7 @@ Logs are written to `$OUT_DIR/logs/<run_name>.log`; metrics to
 | `experiments/results/suite_summary.csv` | Every run in one table (provenance / audit). |
 | `experiments/results/causal_isolation.csv` | Phase 1 ordering controls feeding `fig2`. |
 | `experiments/results/pe_mask_ablation.csv` | Phase 2 PE × mask matrix feeding `fig3`. |
+| `experiments/results/mechanistic_pe_mask.{json,csv}` | Attention mass share per graph-distance bin (the actual Fig 3 input). |
 | `experiments/results/...__frozen.json` | Random-encoder control. |
 | `experiments/results/classical_xgb.json` | ECFP4 + descriptors + XGBoost metrics. |
 | `experiments/figures/fig1_distortion_vs_tokenizer.png` | Distortion metrics per tokenizer (needs the CPU distortion table). |

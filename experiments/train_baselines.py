@@ -668,7 +668,14 @@ def _batch_flops(accountant: FLOPsAccountant, batch_size: int, seq_len: int, att
     return probe.total_flops
 
 
-def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, device) -> dict[str, Any]:
+def train_language_model(
+    args,
+    codec: TokenCodec,
+    train_smiles,
+    val_smiles,
+    device,
+    capture_model: bool = False,
+):
     import torch
 
     task = "causal_lm" if args.arch == "causal" else "mlm"
@@ -762,6 +769,8 @@ def train_language_model(args, codec: TokenCodec, train_smiles, val_smiles, devi
     )
     metrics["param_count"] = float(model.param_count)
     metrics["stop_reason"] = stop_reason
+    if capture_model:
+        return metrics, model
     return metrics
 
 

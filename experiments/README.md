@@ -9,6 +9,7 @@ Everything needed to prepare leakage-free splits, run CPU & GPU baselines, and g
 - `train_baselines.py` — Runnable PyTorch + XGBoost trainer (`--task causal_lm|qm9_intensive|classical_xgb`, `--tokenizer`, `--pos-encoding rope|alibi|nope`, `--arch causal|mlm`, `--iso-flops`, `--budget-sec`, `--device cuda|cpu`, `--smoke-test`). Writes structured JSON metrics to `results/`.
 - `run_gpu_suite.sh` / `run_gpu_suite.ps1` — One-command launchers (Linux / Windows) that run the complete Phase 1–2 GPU baseline matrix (all fixed-vocab controls × positional encodings × masking + external tokenizers + XGBoost + random encoder), aggregate the metrics, and invoke `plot_results.py`.
 - `aggregate_results.py` — Folds the per-arm `results/*.json` into the tables the figures need: `causal_isolation.csv`, `pe_mask_ablation.csv`, `suite_summary.csv`.
+- `mechanistic_probe.py` — Retrains each PE × mask arm at matched iso-FLOPs, probes the trained attention maps, and writes `results/mechanistic_pe_mask.{json,csv}` (attention mass vs molecular graph distance) + `results/mechanistic_probe_runs.csv`. This is the input for Fig 3.
 - `plot_results.py` — Reads `results/` JSON/CSV files and writes publication figures (`fig1`–`fig4`) into `figures/`.
 - `results/` — All structured metric outputs (`.json` and `.csv`).
 - `figures/` — All rendered publication plots (`.png` / `.pdf`).

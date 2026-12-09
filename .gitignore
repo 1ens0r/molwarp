@@ -20,3 +20,4 @@ autoresearch/.lock
 # Suite console tees / per-arm logs (metrics JSONs are committed instead)
 experiments/results/logs/
 experiments/results/suite_console.log
+experiments/results/probe_console.log
