@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "molwarp"
+version = "0.1.0"
+description = "Spatial distortion metrics and tokenizer research harness for molecular linearizations."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "molwarp contributors" }]
+keywords = ["cheminformatics", "tokenization", "spatial-distortion", "rdkit"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Chemistry",
+]
+dependencies = [
+  "rdkit",
+  "numpy",
+  "scipy",
+  "networkx",
+  "selfies",
+  "matplotlib",
+  "pandas",
+  "scikit-learn",
+  "xgboost",
+  "torch",
+  "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/molwarp"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "src/molwarp",
+  "tests",
+  "docs",
+  "README.md",
+  "LICENSE",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
