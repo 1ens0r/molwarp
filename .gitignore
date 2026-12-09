@@ -21,3 +21,6 @@ autoresearch/.lock
 experiments/results/logs/
 experiments/results/suite_console.log
 experiments/results/probe_console.log
+
+# Generated datasets & raw download cache (rebuild with experiments/download_datasets.py)
+data/
