@@ -32,12 +32,44 @@
 
 ---
 
-## Getting Started
+## Repository Structure (For Humans & LLM Agents)
+
+Every directory has its own `README.md` describing its files, contracts, and run commands:
+
+```text
+molwarp/
+├── GEMINI.md                     # Orchestrator (PI) rules & review gates
+├── AGENTS.md                     # DeepSeek worker & autoresearch contract
+├── pyproject.toml / uv.lock      # Reproducible Python 3.11+ environment (uv)
+├── docs/                         # README.md + MATH_SPEC.md + literature/spatial_distortion_ground_truth.md
+├── src/molwarp/                  # Core package: measure, opensmiles, baselines, candidate_tokenizer, flops, models/
+├── experiments/                  # Splits, CPU/GPU baseline runners, run_gpu_suite.sh, plot_results.py
+│   ├── results/                  # Structured JSON/CSV metrics (commit GPU outputs here)
+│   └── figures/                  # Rendered NeurIPS figures fig1–fig4 (commit plots here)
+├── autoresearch/                 # Track A/B programs, immutable evaluators, audit_branch.py, frozen splits/
+└── tests/                        # Unit tests (86 passing) + frozen tests/invariants/
+```
+
+## Quickstart (Clone & Run GPU Baselines)
 
 ```bash
 git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
+uv sync
+
+# Verify environment (86 tests)
+uv run pytest -q tests/
+
+# Run full GPU Phase 1–2 baseline suite (writes metrics to experiments/results/ & plots to experiments/figures/)
+bash experiments/run_gpu_suite.sh
+
+# Push results and plots back for autoresearch
+git add experiments/results/ experiments/figures/
+git commit -m "results: add GPU Phase 1-2 baseline metrics and figures"
+git push
 ```
+
+See [experiments/README_GPU_RUN.md](experiments/README_GPU_RUN.md) for dataset scaling options (QM9 intensive, GEOM-Drugs, iso-FLOPs budgets, and single-run CLI flags).
 
 ## License
 
