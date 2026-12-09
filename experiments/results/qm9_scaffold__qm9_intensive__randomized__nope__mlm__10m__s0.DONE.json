@@ -1,0 +1,11 @@
+{
+  "status": "complete",
+  "run_name": "qm9_scaffold__qm9_intensive__randomized__nope__mlm__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_scaffold__qm9_intensive__randomized__nope__mlm__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_scaffold__qm9_intensive__randomized__nope__mlm__10m__s0.json",
+  "total_train_flops": 4995018232248.0,
+  "tokens_seen": 82157,
+  "peak_vram_mb": 280.80859375,
+  "wall_sec": 100.58095622062683,
+  "timestamp": "2026-12-09T19:10:25"
+}

@@ -1,0 +1,11 @@
+{
+  "status": "complete",
+  "run_name": "qm9_c7h10o2__qm9_intensive__adversarial__nope__mlm__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__qm9_intensive__adversarial__nope__mlm__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__qm9_intensive__adversarial__nope__mlm__10m__s0.json",
+  "total_train_flops": 4981848821760.0,
+  "tokens_seen": 81920,
+  "peak_vram_mb": 255.23681640625,
+  "wall_sec": 10.858186960220337,
+  "timestamp": "2026-12-09T18:49:51"
+}

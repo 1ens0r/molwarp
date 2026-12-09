@@ -72,7 +72,7 @@ BOLTZMANN_KCAL_PER_MOL_K = 0.001987204259
 TEMPERATURE_K = 298.15
 
 QM9_URL = "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/gdb9.tar.gz"
-QM9_UNCHARACTERIZED_URL = "https://springernature.figshare.com/ndownloader/files/3195404"
+QM9_UNCHARACTERIZED_URL = "https://ndownloader.figshare.com/files/3195404"
 ZINC250K_URL = (
     "https://raw.githubusercontent.com/aspuru-guzik-group/chemical_vae/"
     "master/models/zinc_properties/250k_rndm_zinc_drugs_clean_3.csv"
@@ -493,9 +493,14 @@ def murcko_scaffold(mol, *, generic: bool = False) -> str:
     except Exception:  # noqa: BLE001 - odd inputs yield no scaffold
         return ""
     if generic and smiles:
-        scaffold_mol = Chem.MolFromSmiles(smiles)
-        if scaffold_mol is not None:
-            smiles = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(scaffold_mol))
+        try:
+            scaffold_mol = Chem.MolFromSmiles(smiles)
+            if scaffold_mol is not None:
+                smiles = Chem.MolToSmiles(
+                    MurckoScaffold.MakeScaffoldGeneric(scaffold_mol)
+                )
+        except Exception:  # noqa: BLE001 - fall back to the non-generic scaffold
+            pass
     return smiles
 
 
