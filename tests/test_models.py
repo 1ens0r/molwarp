@@ -283,3 +283,52 @@ def test_direct_train_val_loading_zero_leakage(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         tb.load_train_val("causal_lm", train_path, tmp_path / "missing.jsonl")
+
+
+def test_batch_flops_matches_accountant() -> None:
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    mask = torch.tensor([[1, 1, 1, 0], [1, 1, 1, 1]])
+    acc = FLOPsAccountant(param_count=1234, n_layers=3, d_model=16)
+    probe = tb._batch_flops(acc, 2, 4, mask)
+    acc.record_step(2, 4, mask)
+    assert probe == pytest.approx(acc.total_flops)
+
+
+@pytest.mark.parametrize("arch", ["causal", "mlm"])
+def test_iso_flops_cap_is_hard(tmp_path: Path, arch: str) -> None:
+    """The --iso-flops budget must stop training, not just one batch.
+
+    Regression: the cap used to break only the inner batch loop, so the outer
+    epoch loop restarted and total_flops ran ~5x past the configured budget.
+    """
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    cap = 3e8
+    out_dir = tmp_path / "results"
+    rc = tb.main(
+        [
+            "--task", "causal_lm",
+            "--tokenizer", "canonical",
+            "--pos-encoding", "rope",
+            "--arch", arch,
+            "--device", "cpu",
+            "--preset", "tiny",
+            "--budget-sec", "120",
+            "--max-seq-len", "64",
+            "--batch-size", "8",
+            "--iso-flops", str(cap),
+            "--output-dir", str(out_dir),
+        ]
+    )
+    assert rc == 0
+
+    (path,) = sorted(out_dir.glob("causal_lm__*.json"))
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    assert metrics["stop_reason"] == "iso_flops"
+    assert metrics["num_steps"] > 0
+    # Never start a step that would overshoot the cap.
+    assert metrics["total_flops"] <= cap
+

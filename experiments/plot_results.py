@@ -227,12 +227,15 @@ def plot_fig2(results_dir: Path, figures_dir: Path, dpi: int = 300,
     df[metric_col] = pd.to_numeric(df[metric_col], errors="coerce")
 
     fig, ax = plt.subplots(figsize=(7.5, 4.6))
-    unique_flops = None
+    max_points_per_variant = 0
     if flops_col is not None:
         df[flops_col] = pd.to_numeric(df[flops_col], errors="coerce")
-        unique_flops = df[flops_col].dropna().nunique()
+        counts = df.groupby(variant_col)[flops_col].nunique()
+        max_points_per_variant = int(counts.max()) if len(counts) else 0
 
-    if flops_col is not None and unique_flops is not None and unique_flops > 1:
+    # A FLOPs curve only makes sense when some arm was run at >=2 budgets.
+    # Matched-budget sweeps (one point per arm) belong in the bar branch below.
+    if flops_col is not None and max_points_per_variant > 1:
         for i, (variant, sub) in enumerate(df.groupby(variant_col, sort=True)):
             sub = sub.sort_values(flops_col)
             ax.plot(sub[flops_col], sub[metric_col], marker="o", linewidth=1.8,
@@ -253,8 +256,10 @@ def plot_fig2(results_dir: Path, figures_dir: Path, dpi: int = 300,
         if flops_col is not None:
             flops_val = df[flops_col].dropna()
             if len(flops_val):
+                lo, hi = float(flops_val.min()), float(flops_val.max())
+                budget = f"~{lo:.3g}" if math.isclose(lo, hi, rel_tol=1e-3) else f"{lo:.3g}-{hi:.3g}"
                 ax.set_title(
-                    f"Causal orderings at ~{flops_val.iloc[0]:.3g} FLOPs "
+                    f"Causal orderings at {budget} FLOPs "
                     "(constant atom vocabulary & sequence length)"
                 )
         if not ax.get_title():

@@ -10,14 +10,19 @@
 #
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
-#   OUT_DIR, DATA_PATH, VAL_PATH, SEED,
+#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED,
 #   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
 
-$ErrorActionPreference = "Stop"
+# "Continue" is deliberate: a long multi-hour suite must survive one bad arm or
+# one warning on stderr, counting it as a failure and moving on. PowerShell 5.1
+# turns *any* native stderr output into a terminating error under "Stop", which
+# used to abort the suite during the plotting step. Correctness is enforced with
+# explicit $LASTEXITCODE checks below and -ErrorAction Stop on setup calls.
+$ErrorActionPreference = "Continue"
 
 $Root = Split-Path -Parent $PSScriptRoot
-Set-Location $Root
+Set-Location $Root -ErrorAction Stop
 
 function Get-EnvOrDefault {
     param([string]$Name, [string]$Default)
@@ -28,13 +33,27 @@ function Get-EnvOrDefault {
 
 # $env:PYTHON is treated as the interpreter executable; by default use `uv run
 # --no-sync python` so the manually installed CUDA torch wheel is not re-locked.
+# An ambient variable is only trusted when it resolves to a real program: a
+# stale IDE path (e.g. an uninstalled PyCharm project) must not abort the suite.
 $PythonEnv = [Environment]::GetEnvironmentVariable("PYTHON")
-if ([string]::IsNullOrWhiteSpace($PythonEnv)) {
+$PythonCandidate = if ([string]::IsNullOrWhiteSpace($PythonEnv)) { "" } else { $PythonEnv.Trim().Trim('"') }
+$PythonIsExecutable = $false
+if ($PythonCandidate) {
+    if (Test-Path -LiteralPath $PythonCandidate -PathType Leaf) {
+        $PythonIsExecutable = $true
+    } elseif (Get-Command $PythonCandidate -ErrorAction SilentlyContinue) {
+        $PythonIsExecutable = $true
+    }
+}
+if ($PythonIsExecutable) {
+    $PythonExe = $PythonCandidate
+    $PythonLeadArgs = @()
+} else {
+    if ($PythonCandidate) {
+        Write-Warning "Ignoring PYTHON='$PythonCandidate' (not an executable); using 'uv run --no-sync python'."
+    }
     $PythonExe = "uv"
     $PythonLeadArgs = @("run", "--no-sync", "python")
-} else {
-    $PythonExe = $PythonEnv
-    $PythonLeadArgs = @()
 }
 
 $Device = Get-EnvOrDefault "DEVICE" "cuda"
@@ -44,6 +63,10 @@ $MaxSeqLen = Get-EnvOrDefault "MAX_SEQ_LEN" "192"
 $IsoFlops = Get-EnvOrDefault "ISO_FLOPS" "5e12"
 $BudgetSec = Get-EnvOrDefault "BUDGET_SEC" "180"
 $OutDir = Get-EnvOrDefault "OUT_DIR" (Join-Path $Root "experiments\results")
+# Figures default to the committed experiments/figures directory. A scratch run
+# (non-default OUT_DIR) should set FIGURES_DIR so it cannot overwrite the
+# publication figures.
+$FiguresDir = Get-EnvOrDefault "FIGURES_DIR" (Join-Path $Root "experiments\figures")
 $DataPath = Get-EnvOrDefault "DATA_PATH" (Join-Path $Root "autoresearch\splits\track_b_train.jsonl")
 $ValPath = Get-EnvOrDefault "VAL_PATH" (Join-Path $Root "autoresearch\splits\track_b_val.jsonl")
 $Seed = Get-EnvOrDefault "SEED" "0"
@@ -162,11 +185,26 @@ Invoke-TrainBaseline -Name $controlName -ExtraArgs @(
 # ---------------------------------------------------------------------------
 # Figures.
 # ---------------------------------------------------------------------------
+# Aggregate the per-arm metrics JSONs into the tables plot_results.py expects
+# (causal_isolation.csv, pe_mask_ablation.csv, suite_summary.csv).
+$aggregateScript = Join-Path $Root "experiments\aggregate_results.py"
+if (Test-Path $aggregateScript) {
+    Write-Host "[agg] experiments/aggregate_results.py"
+    $aggLog = Join-Path $LogDir "aggregate.log"
+    & $PythonExe @PythonLeadArgs $aggregateScript --results-dir $OutDir 2>&1 | Out-File -FilePath $aggLog -Encoding utf8
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "[ok ] aggregate_results.py"
+    } else {
+        Write-Host "[FAIL] aggregate_results.py (see $aggLog)"
+        $script:Failures += 1
+    }
+}
+
 $plotScript = Join-Path $Root "experiments\plot_results.py"
 if (Test-Path $plotScript) {
     Write-Host "[plot] experiments/plot_results.py"
     $plotLog = Join-Path $LogDir "plot.log"
-    & $PythonExe @PythonLeadArgs $plotScript --results-dir $OutDir 2>&1 | Out-File -FilePath $plotLog -Encoding utf8
+    & $PythonExe @PythonLeadArgs $plotScript --results-dir $OutDir --figures-dir $FiguresDir 2>&1 | Out-File -FilePath $plotLog -Encoding utf8
     if ($LASTEXITCODE -eq 0) {
         Write-Host "[ok ] plot_results.py"
     } else {

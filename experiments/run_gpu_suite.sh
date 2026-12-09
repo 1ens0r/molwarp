@@ -11,7 +11,7 @@
 #
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
-#   OUT_DIR, DATA_PATH, VAL_PATH, SEED,
+#   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED,
 #   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
 set -euo pipefail
@@ -21,7 +21,16 @@ cd "$ROOT"
 
 # `--no-sync` keeps the manually installed CUDA torch wheel (do not let uv
 # re-lock/reinstall the default CPU build after Step 2 of the README).
-PYTHON="${PYTHON:-uv run --no-sync python}"
+# An ambient $PYTHON is only trusted when it resolves to a real executable; a
+# stale IDE path must not abort the whole suite.
+if [[ -n "${PYTHON:-}" ]] && command -v "$PYTHON" >/dev/null 2>&1; then
+  : # explicit, valid interpreter
+elif [[ -n "${PYTHON:-}" ]]; then
+  echo "[warn] ignoring PYTHON='$PYTHON' (not an executable); using 'uv run --no-sync python'"
+  PYTHON="uv run --no-sync python"
+else
+  PYTHON="uv run --no-sync python"
+fi
 DEVICE="${DEVICE:-cuda}"
 PRESET="${PRESET:-10m}"
 BATCH_SIZE="${BATCH_SIZE:-16}"
@@ -29,6 +38,10 @@ MAX_SEQ_LEN="${MAX_SEQ_LEN:-192}"
 ISO_FLOPS="${ISO_FLOPS:-5e12}"
 BUDGET_SEC="${BUDGET_SEC:-180}"
 OUT_DIR="${OUT_DIR:-$ROOT/experiments/results}"
+# Figures default to the committed experiments/figures directory. A scratch run
+# (non-default OUT_DIR) should set FIGURES_DIR so it cannot overwrite the
+# publication figures.
+FIGURES_DIR="${FIGURES_DIR:-$ROOT/experiments/figures}"
 DATA_PATH="${DATA_PATH:-$ROOT/autoresearch/splits/track_b_train.jsonl}"
 VAL_PATH="${VAL_PATH:-$ROOT/autoresearch/splits/track_b_val.jsonl}"
 SEED="${SEED:-0}"
@@ -133,10 +146,23 @@ train_baseline "$name" \
 # ---------------------------------------------------------------------------
 # Figures.
 # ---------------------------------------------------------------------------
+# Aggregate per-arm metrics into the tables plot_results.py expects.
+if [[ -f "$ROOT/experiments/aggregate_results.py" ]]; then
+  echo "[agg] experiments/aggregate_results.py"
+  # shellcheck disable=SC2086
+  if $PYTHON experiments/aggregate_results.py --results-dir "$OUT_DIR" \
+      > "$LOG_DIR/aggregate.log" 2>&1; then
+    echo "[ok ] aggregate_results.py"
+  else
+    echo "[FAIL] aggregate_results.py (see $LOG_DIR/aggregate.log)"
+    FAILURES=$((FAILURES + 1))
+  fi
+fi
+
 if [[ -f "$ROOT/experiments/plot_results.py" ]]; then
   echo "[plot] experiments/plot_results.py"
   # shellcheck disable=SC2086
-  if $PYTHON experiments/plot_results.py --results-dir "$OUT_DIR" \
+  if $PYTHON experiments/plot_results.py --results-dir "$OUT_DIR" --figures-dir "$FIGURES_DIR" \
       > "$LOG_DIR/plot.log" 2>&1; then
     echo "[ok ] plot_results.py"
   else
