@@ -23,9 +23,11 @@ The two channels are fused into one Padé partition
 which is purely rational (integer powers only, no exp/log/roots), provably in
 ``[0, 1)`` because ``N, D >= 0``, exactly zero on edgeless graphs, permutation
 invariant, and strictly increasing in every covalent-bond stretch and
-non-decreasing in every 3D-pair stretch.  All tunable numbers live in ``PARAMS``
-(it has exactly four entries); the exponents ``q = 4`` and the quadratic power
-``2`` are structural integer choices, not tunable magnitudes.
+non-decreasing in every 3D-pair stretch.  The single coupling scale ``lam``
+weights both the 3D folding channel and the linear within-molecule stretch term
+(``eta = lam``), so all tunable numbers live in ``PARAMS`` (exactly three
+entries); the exponents ``q = 4`` and the quadratic power ``2`` are structural
+integer choices, not tunable magnitudes.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ import numpy as np
 
 METRIC_NAME: str = "synthesis2_pade_spectral_conformational"
 FAMILY: str = "C+D"
-PARAMS: dict[str, float] = {"beta": 3.5, "rho": 1.1, "eta": 4.5, "lam": 5.0}
+PARAMS: dict[str, float] = {"beta": 4.0, "rho": 1.1, "lam": 5.0}
 
 
 def compute_w(graph_data: dict) -> float:
@@ -46,8 +48,8 @@ def compute_w(graph_data: dict) -> float:
 
     beta = float(PARAMS["beta"])
     rho = float(PARAMS["rho"])
-    eta = float(PARAMS["eta"])
     lam = float(PARAMS["lam"])
+    eta = lam  # one coupling scale governs 3D folding and linear 2D stretch
     if rho <= 0.0:
         return 0.0
 
