@@ -16,14 +16,14 @@
 - [x] **Repository & Agent Workflow Setup:** Configured orchestrator rules (`GEMINI.md`), DeepSeek worker contract (`AGENTS.md`), and project skills (`spawn-deepseek-swarm`, `run-autoresearch`).
 - [x] **Ground-Truth Literature & Math Spec:** Committed the verified literature review (`docs/literature/spatial_distortion_ground_truth.md`) and formal specification (`docs/MATH_SPEC.md`) covering 2D topological distortion, 3D Boltzmann contact distortion, atom-to-token alignment, bijection guarantees, and iso-FLOPs accounting.
 - [x] **Autoresearch Harness:** Built two-track evaluation scripts (`autoresearch/eval_track_a.py`, `autoresearch/eval_track_b.py`), track specs (`program_track_a.md`, `program_track_b.md`), anti-reward-hacking auditor (`audit_branch.py`), and `.gitignore` ledger protection.
-- [x] **Wave 1 Merged into `main` (86/86 `pytest` Passing):**
-  - `src/molwarp/measure.py`: All 12 2D/3D Boltzmann distortion metrics + deterministic atom-to-token alignment.
-  - `src/molwarp/opensmiles.py`, `baselines.py`, `candidate_tokenizer.py`: 0% `[UNK]` OpenSMILES glyph base, all 6 fixed-vocab causal controls, 6 external baselines, and Track A candidate scaffold.
-  - `src/molwarp/models/` & `experiments/train_baselines.py` + `run_gpu_suite.sh`: PyTorch `MolWarpTransformer` (`RoPE`/`ALiBi`/`NoPE` × `Causal`/`MLM`), exact iso-FLOPs accounting (`flops.py`), XGBoost classical baseline, and Track B `train_candidate.py`.
-  - `experiments/prepare_splits.py`, `run_cpu_distortion_baselines.py`, `plot_results.py`, `README_GPU_RUN.md`: Leakage-free Bemis-Murcko/Butina splits (`autoresearch/splits/`), CPU distortion baseline CSV/JSON (`experiments/results/`), and publication figures (`experiments/figures/`).
+- [x] **Wave 1 + PR #2 GPU Baseline Suite Merged into `main` (105/105 `pytest` Passing):**
+  - Full 31-arm RTX 4050 CUDA 10M iso-FLOPs sweep (`~5.0e12` FLOPs, `<0.5%` variance, `data_is_synthetic=False` on `causal_lm`) + `experiments/results/suite_summary.csv`, `causal_isolation.csv`, `pe_mask_ablation.csv`, `mechanistic_pe_mask.csv`.
+  - Mechanistic attention-vs-graph-distance probe (`experiments/mechanistic_probe.py`) confirming RoPE/ALiBi/NoPE × Causal/Bidirectional locality interaction.
+  - All 4 NeurIPS figures rendered in `experiments/figures/` (`fig1`–`fig4`).
+  - **Key Finding:** Fixed-vocab 2D token-space distortion rank-orders downstream `val_bp_atom` at strict iso-FLOPs (`canonical` 3.505 < `adversarial` 3.650 < `bfs` 3.664 < `randomized` 3.922 < `spectral` 3.973 < `rcm` 4.063; `smirk_gpe` BPE degrades to 4.238; frozen random encoder 5.322).
 
 ### In Progress
-- **Stage 1 — GPU Baseline Suite Run (Teammate, RTX 4050 6 GB):** Running `experiments/run_gpu_suite.ps1` on initial splits and preparing to scale to standard real molecular datasets.
+- **Transition to Stage 1–3 (Real Standard Datasets + Metric & Tokenizer Autoresearch):** Ready to lock `tests/invariants/`, download real QM9 (intensive 3D + C₇H₁₀O₂) / ZINC250k, and start DeepSeek autoresearch loops.
 
 ### Research Roadmap (Locked 5-Stage Scientific Flow)
 1. **Stage 1 — Standard Real Molecular Datasets:** Download and split standard high-signal benchmarks (QM9 stratified into intensive 3D electronic targets + 6,095 C₇H₁₀O₂ isomers, plus ZINC250k / GEOM-Drugs / Macrocycles) with zero-leakage Bemis-Murcko / Butina splits.
