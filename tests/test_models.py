@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from pathlib import Path
@@ -11,8 +12,11 @@ import torch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
+EXPERIMENTS_DIR = REPO_ROOT / "experiments"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
+if str(EXPERIMENTS_DIR) not in sys.path:
+    sys.path.insert(0, str(EXPERIMENTS_DIR))
 
 from molwarp.flops import (  # noqa: E402
     FLOPsAccountant,
@@ -222,3 +226,60 @@ def test_classical_xgboost_baseline() -> None:
     pred = clf.predict(smiles[:2])
     assert pred.shape == (2, 6)
     assert torch.isfinite(torch.tensor(pred)).all()
+
+
+BASELINE_TOKENIZER_NAMES = (
+    "canonical",
+    "canonical_smiles",
+    "rcm",
+    "spectral",
+    "bfs",
+    "randomized",
+    "adversarial",
+    "smirk_gpe",
+    "selfies",
+    "atom_in_smiles",
+)
+
+
+@pytest.mark.parametrize("name", BASELINE_TOKENIZER_NAMES)
+def test_token_codec_resolves_all_baseline_names(name: str) -> None:
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    codec = tb.TokenCodec(name)
+    assert codec.is_fallback is False, f"{name} fell back to the glyph tokenizer"
+    assert codec.tokens("C[C@H](N)C(=O)O")
+
+
+def test_direct_train_val_loading_zero_leakage(tmp_path: Path) -> None:
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    train = ["CCO", "c1ccccc1", "CC(=O)O"]
+    val = ["CCN(CC)CC", "C1CCCCC1"]
+    train_path = tmp_path / "track_b_train.jsonl"
+    val_path = tmp_path / "track_b_val.jsonl"
+    train_path.write_text(
+        "\n".join(json.dumps({"canonical_smiles": s}) for s in train) + "\n",
+        encoding="utf-8",
+    )
+    val_path.write_text(
+        "\n".join(json.dumps({"canonical_smiles": s}) for s in val) + "\n",
+        encoding="utf-8",
+    )
+
+    # Sibling track_b_val.jsonl is auto-detected from track_b_train.jsonl.
+    tr_s, tr_t, va_s, va_t, synth = tb.load_train_val("causal_lm", train_path)
+    assert synth is False
+    assert tr_s == train and va_s == val
+    assert set(tr_s).isdisjoint(va_s)
+    assert tr_t is None and va_t is None
+
+    # Explicit --val-path loads directly without reshuffling either.
+    tr_s2, _, va_s2, _, synth2 = tb.load_train_val("causal_lm", train_path, val_path)
+    assert synth2 is False
+    assert tr_s2 == train and va_s2 == val
+
+    with pytest.raises(FileNotFoundError):
+        tb.load_train_val("causal_lm", train_path, tmp_path / "missing.jsonl")

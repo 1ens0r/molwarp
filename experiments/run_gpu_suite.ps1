@@ -1,0 +1,180 @@
+# One-command GPU suite: full Phase 1-2 baseline matrix for molwarp (Windows).
+#
+# Defaults are tuned for an NVIDIA RTX 4050 Laptop GPU (6 GB):
+#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=180s.
+#
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File experiments\run_gpu_suite.ps1
+#   $env:DEVICE="cuda"; $env:BUDGET_SEC="300"; .\experiments\run_gpu_suite.ps1
+#   $env:DEVICE="cpu"; .\experiments\run_gpu_suite.ps1   # slow CPU fallback
+#
+# Environment overrides:
+#   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
+#   OUT_DIR, DATA_PATH, VAL_PATH, SEED,
+#   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
+#   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
+
+$ErrorActionPreference = "Stop"
+
+$Root = Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+
+function Get-EnvOrDefault {
+    param([string]$Name, [string]$Default)
+    $value = [Environment]::GetEnvironmentVariable($Name)
+    if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
+    return $value
+}
+
+# $env:PYTHON is treated as the interpreter executable; by default use `uv run
+# --no-sync python` so the manually installed CUDA torch wheel is not re-locked.
+$PythonEnv = [Environment]::GetEnvironmentVariable("PYTHON")
+if ([string]::IsNullOrWhiteSpace($PythonEnv)) {
+    $PythonExe = "uv"
+    $PythonLeadArgs = @("run", "--no-sync", "python")
+} else {
+    $PythonExe = $PythonEnv
+    $PythonLeadArgs = @()
+}
+
+$Device = Get-EnvOrDefault "DEVICE" "cuda"
+$Preset = Get-EnvOrDefault "PRESET" "10m"
+$BatchSize = Get-EnvOrDefault "BATCH_SIZE" "16"
+$MaxSeqLen = Get-EnvOrDefault "MAX_SEQ_LEN" "192"
+$IsoFlops = Get-EnvOrDefault "ISO_FLOPS" "5e12"
+$BudgetSec = Get-EnvOrDefault "BUDGET_SEC" "180"
+$OutDir = Get-EnvOrDefault "OUT_DIR" (Join-Path $Root "experiments\results")
+$DataPath = Get-EnvOrDefault "DATA_PATH" (Join-Path $Root "autoresearch\splits\track_b_train.jsonl")
+$ValPath = Get-EnvOrDefault "VAL_PATH" (Join-Path $Root "autoresearch\splits\track_b_val.jsonl")
+$Seed = Get-EnvOrDefault "SEED" "0"
+$LogDir = Join-Path $OutDir "logs"
+
+# Phase 1: six fixed-vocab causal-control tokenizers + three external baselines.
+$FixedTokenizers = (Get-EnvOrDefault "FIXED_TOKENIZERS" "canonical rcm spectral bfs randomized adversarial") -split '\s+'
+$ExternalTokenizers = (Get-EnvOrDefault "EXTERNAL_TOKENIZERS" "smirk_gpe selfies atom_in_smiles") -split '\s+'
+# Phase 2: mechanistic PE x mask ablation on the canonical and RCM orderings.
+$MechTokenizers = (Get-EnvOrDefault "MECH_TOKENIZERS" "canonical rcm") -split '\s+'
+$PosEncodings = (Get-EnvOrDefault "POS_ENCODINGS" "rope alibi nope") -split '\s+'
+$Archs = (Get-EnvOrDefault "ARCHS" "causal mlm") -split '\s+'
+# Random-encoder (frozen embedding+blocks) control arm.
+$ControlTokenizer = Get-EnvOrDefault "CONTROL_TOKENIZER" "canonical"
+$ControlPos = Get-EnvOrDefault "CONTROL_POS" "rope"
+$ControlArch = Get-EnvOrDefault "CONTROL_ARCH" "causal"
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+
+Write-Host "=== molwarp Phase 1-2 baseline suite (RTX 4050 6GB defaults) ==="
+Write-Host "root=$Root"
+Write-Host "device=$Device preset=$Preset batch=$BatchSize max_seq_len=$MaxSeqLen"
+Write-Host "iso_flops=$IsoFlops budget=${BudgetSec}s"
+Write-Host "data=$DataPath"
+Write-Host "val =$ValPath"
+Write-Host "output=$OutDir"
+
+$script:Failures = 0
+$CommonArgs = @(
+    "--preset", $Preset,
+    "--device", $Device,
+    "--budget-sec", $BudgetSec,
+    "--max-seq-len", $MaxSeqLen,
+    "--batch-size", $BatchSize,
+    "--iso-flops", $IsoFlops,
+    "--data-path", $DataPath,
+    "--val-path", $ValPath,
+    "--seed", $Seed,
+    "--output-dir", $OutDir
+)
+
+function Invoke-TrainBaseline {
+    param([string]$Name, [string[]]$ExtraArgs)
+    Write-Host "[run] $Name"
+    $allArgs = @("experiments/train_baselines.py") + $ExtraArgs + $CommonArgs
+    $log = Join-Path $LogDir "$Name.log"
+    & $PythonExe @PythonLeadArgs @allArgs 2>&1 | Out-File -FilePath $log -Encoding utf8
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "[ok ] $Name"
+    } else {
+        Write-Host "[FAIL] $Name (see $log)"
+        $script:Failures += 1
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Phase 1: causal control arm (rope/causal at matched iso-FLOPs).
+# causal_lm + qm9_intensive for every fixed-vocab and external tokenizer.
+# ---------------------------------------------------------------------------
+Write-Host "--- Phase 1: causal control arm (rope/causal @ $IsoFlops FLOPs) ---"
+foreach ($tokenizer in @($FixedTokenizers + $ExternalTokenizers)) {
+    foreach ($task in @("causal_lm", "qm9_intensive")) {
+        $name = "${task}__${tokenizer}__rope__causal__${Preset}"
+        Invoke-TrainBaseline -Name $name -ExtraArgs @(
+            "--task", $task,
+            "--tokenizer", $tokenizer,
+            "--pos-encoding", "rope",
+            "--arch", "causal"
+        )
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Phase 2: mechanistic ablation (rope/alibi/nope x causal/mlm) at iso-FLOPs.
+# ---------------------------------------------------------------------------
+Write-Host "--- Phase 2: mechanistic PE x mask ablation @ $IsoFlops FLOPs ---"
+foreach ($tokenizer in $MechTokenizers) {
+    foreach ($pos in $PosEncodings) {
+        foreach ($arch in $Archs) {
+            $name = "causal_lm__${tokenizer}__${pos}__${arch}__${Preset}"
+            Invoke-TrainBaseline -Name $name -ExtraArgs @(
+                "--task", "causal_lm",
+                "--tokenizer", $tokenizer,
+                "--pos-encoding", $pos,
+                "--arch", $arch
+            )
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Classical control: ECFP4 + RDKit 2D descriptors + XGBoost.
+# ---------------------------------------------------------------------------
+Write-Host "--- Classical control: ECFP4 + RDKit descriptors + XGBoost ---"
+Invoke-TrainBaseline -Name "classical_xgb" -ExtraArgs @(
+    "--task", "classical_xgb",
+    "--tokenizer", "canonical_smiles",
+    "--pos-encoding", "rope",
+    "--arch", "causal"
+)
+
+# ---------------------------------------------------------------------------
+# Random-encoder control: frozen embedding + blocks, trainable LM head only.
+# ---------------------------------------------------------------------------
+Write-Host "--- Random-encoder control (--freeze-encoder) ---"
+$controlName = "causal_lm__${ControlTokenizer}__${ControlPos}__${ControlArch}__${Preset}__frozen"
+Invoke-TrainBaseline -Name $controlName -ExtraArgs @(
+    "--task", "causal_lm",
+    "--tokenizer", $ControlTokenizer,
+    "--pos-encoding", $ControlPos,
+    "--arch", $ControlArch,
+    "--freeze-encoder"
+)
+
+# ---------------------------------------------------------------------------
+# Figures.
+# ---------------------------------------------------------------------------
+$plotScript = Join-Path $Root "experiments\plot_results.py"
+if (Test-Path $plotScript) {
+    Write-Host "[plot] experiments/plot_results.py"
+    $plotLog = Join-Path $LogDir "plot.log"
+    & $PythonExe @PythonLeadArgs $plotScript --results-dir $OutDir 2>&1 | Out-File -FilePath $plotLog -Encoding utf8
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "[ok ] plot_results.py"
+    } else {
+        Write-Host "[warn] plot_results.py failed (see $plotLog)"
+    }
+} else {
+    Write-Host "[skip] experiments/plot_results.py not present yet"
+}
+
+Write-Host "=== suite complete: failures=$($script:Failures) ==="
+exit $script:Failures

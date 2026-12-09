@@ -1,56 +1,82 @@
 #!/usr/bin/env bash
 # One-command GPU suite: full Phase 1-2 baseline matrix for molwarp.
 #
+# Defaults are tuned for an NVIDIA RTX 4050 Laptop GPU (6 GB):
+#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=180s.
+#
 # Usage:
 #   bash experiments/run_gpu_suite.sh
-#   BUDGET_SEC=300 DEVICE=cuda PRESET=10m bash experiments/run_gpu_suite.sh
+#   DEVICE=cuda PRESET=10m BUDGET_SEC=300 bash experiments/run_gpu_suite.sh
+#   DEVICE=cpu bash experiments/run_gpu_suite.sh   # slow CPU fallback
 #
 # Environment overrides:
-#   PYTHON, DEVICE, PRESET, BUDGET_SEC, OUT_DIR, TOKENIZERS,
-#   POS_ENCODINGS, ARCHS, MAX_SEQ_LEN, BATCH_SIZE, SEED
+#   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
+#   OUT_DIR, DATA_PATH, VAL_PATH, SEED,
+#   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
+#   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PYTHON="${PYTHON:-python}"
-DEVICE="${DEVICE:-auto}"
+# `--no-sync` keeps the manually installed CUDA torch wheel (do not let uv
+# re-lock/reinstall the default CPU build after Step 2 of the README).
+PYTHON="${PYTHON:-uv run --no-sync python}"
+DEVICE="${DEVICE:-cuda}"
 PRESET="${PRESET:-10m}"
-BUDGET_SEC="${BUDGET_SEC:-300}"
-OUT_DIR="${OUT_DIR:-$ROOT/experiments/results_gpu_suite}"
+BATCH_SIZE="${BATCH_SIZE:-16}"
+MAX_SEQ_LEN="${MAX_SEQ_LEN:-192}"
+ISO_FLOPS="${ISO_FLOPS:-5e12}"
+BUDGET_SEC="${BUDGET_SEC:-180}"
+OUT_DIR="${OUT_DIR:-$ROOT/experiments/results}"
+DATA_PATH="${DATA_PATH:-$ROOT/autoresearch/splits/track_b_train.jsonl}"
+VAL_PATH="${VAL_PATH:-$ROOT/autoresearch/splits/track_b_val.jsonl}"
+SEED="${SEED:-0}"
 LOG_DIR="$OUT_DIR/logs"
-TOKENIZERS="${TOKENIZERS:-canonical_smiles}"
+
+# Phase 1: six fixed-vocab causal-control tokenizers + three external baselines.
+FIXED_TOKENIZERS="${FIXED_TOKENIZERS:-canonical rcm spectral bfs randomized adversarial}"
+EXTERNAL_TOKENIZERS="${EXTERNAL_TOKENIZERS:-smirk_gpe selfies atom_in_smiles}"
+# Phase 2: mechanistic PE x mask ablation on the canonical and RCM orderings.
+MECH_TOKENIZERS="${MECH_TOKENIZERS:-canonical rcm}"
 POS_ENCODINGS="${POS_ENCODINGS:-rope alibi nope}"
 ARCHS="${ARCHS:-causal mlm}"
-MAX_SEQ_LEN="${MAX_SEQ_LEN:-256}"
-BATCH_SIZE="${BATCH_SIZE:-32}"
-SEED="${SEED:-0}"
+# Random-encoder (frozen embedding+blocks) control arm.
+CONTROL_TOKENIZER="${CONTROL_TOKENIZER:-canonical}"
+CONTROL_POS="${CONTROL_POS:-rope}"
+CONTROL_ARCH="${CONTROL_ARCH:-causal}"
 
 mkdir -p "$OUT_DIR" "$LOG_DIR"
 
-echo "=== molwarp Phase 1-2 baseline suite ==="
+echo "=== molwarp Phase 1-2 baseline suite (RTX 4050 6GB defaults) ==="
 echo "root=$ROOT"
-echo "device=$DEVICE preset=$PRESET budget=${BUDGET_SEC}s"
-echo "tokenizers='$TOKENIZERS' pos='$POS_ENCODINGS' arch='$ARCHS'"
+echo "device=$DEVICE preset=$PRESET batch=$BATCH_SIZE max_seq_len=$MAX_SEQ_LEN"
+echo "iso_flops=$ISO_FLOPS budget=${BUDGET_SEC}s"
+echo "data=$DATA_PATH"
+echo "val =$VAL_PATH"
 echo "output=$OUT_DIR"
 
 FAILURES=0
-run_one() {
-  local task="$1" pos="$2" arch="$3" tokenizer="$4"
-  local name="${task}__${tokenizer}__${pos}__${arch}__${PRESET}"
+COMMON_ARGS=(
+  --preset "$PRESET"
+  --device "$DEVICE"
+  --budget-sec "$BUDGET_SEC"
+  --max-seq-len "$MAX_SEQ_LEN"
+  --batch-size "$BATCH_SIZE"
+  --iso-flops "$ISO_FLOPS"
+  --data-path "$DATA_PATH"
+  --val-path "$VAL_PATH"
+  --seed "$SEED"
+  --output-dir "$OUT_DIR"
+)
+
+# train_baseline <run_name> <extra train_baselines.py args...>
+train_baseline() {
+  local name="$1"
+  shift
   echo "[run] $name"
-  if "$PYTHON" experiments/train_baselines.py \
-      --task "$task" \
-      --tokenizer "$tokenizer" \
-      --pos-encoding "$pos" \
-      --arch "$arch" \
-      --preset "$PRESET" \
-      --device "$DEVICE" \
-      --budget-sec "$BUDGET_SEC" \
-      --max-seq-len "$MAX_SEQ_LEN" \
-      --batch-size "$BATCH_SIZE" \
-      --seed "$SEED" \
-      --output-dir "$OUT_DIR" \
+  # shellcheck disable=SC2086 # $PYTHON may legitimately be "uv run python".
+  if $PYTHON experiments/train_baselines.py "$@" "${COMMON_ARGS[@]}" \
       > "$LOG_DIR/${name}.log" 2>&1; then
     echo "[ok ] $name"
   else
@@ -59,31 +85,58 @@ run_one() {
   fi
 }
 
-for tokenizer in $TOKENIZERS; do
+# ---------------------------------------------------------------------------
+# Phase 1: causal control arm (rope/causal at matched iso-FLOPs).
+# causal_lm + qm9_intensive for every fixed-vocab and external tokenizer.
+# ---------------------------------------------------------------------------
+echo "--- Phase 1: causal control arm (rope/causal @ $ISO_FLOPS FLOPs) ---"
+for tokenizer in $FIXED_TOKENIZERS $EXTERNAL_TOKENIZERS; do
+  for task in causal_lm qm9_intensive; do
+    name="${task}__${tokenizer}__rope__causal__${PRESET}"
+    train_baseline "$name" \
+      --task "$task" --tokenizer "$tokenizer" \
+      --pos-encoding rope --arch causal
+  done
+done
+
+# ---------------------------------------------------------------------------
+# Phase 2: mechanistic ablation (rope/alibi/nope x causal/mlm) at iso-FLOPs.
+# ---------------------------------------------------------------------------
+echo "--- Phase 2: mechanistic PE x mask ablation @ $ISO_FLOPS FLOPs ---"
+for tokenizer in $MECH_TOKENIZERS; do
   for pos in $POS_ENCODINGS; do
     for arch in $ARCHS; do
-      run_one causal_lm "$pos" "$arch" "$tokenizer"
-      run_one qm9_intensive "$pos" "$arch" "$tokenizer"
+      name="causal_lm__${tokenizer}__${pos}__${arch}__${PRESET}"
+      train_baseline "$name" \
+        --task causal_lm --tokenizer "$tokenizer" \
+        --pos-encoding "$pos" --arch "$arch"
     done
   done
 done
 
-echo "[run] classical_xgb (ECFP4 + RDKit 2D descriptors)"
-if "$PYTHON" experiments/train_baselines.py \
-    --task classical_xgb \
-    --device "$DEVICE" \
-    --seed "$SEED" \
-    --output-dir "$OUT_DIR" \
-    > "$LOG_DIR/classical_xgb.log" 2>&1; then
-  echo "[ok ] classical_xgb"
-else
-  echo "[FAIL] classical_xgb (see $LOG_DIR/classical_xgb.log)"
-  FAILURES=$((FAILURES + 1))
-fi
+# ---------------------------------------------------------------------------
+# Classical control: ECFP4 + RDKit 2D descriptors + XGBoost.
+# ---------------------------------------------------------------------------
+echo "--- Classical control: ECFP4 + RDKit descriptors + XGBoost ---"
+train_baseline "classical_xgb" \
+  --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal
 
+# ---------------------------------------------------------------------------
+# Random-encoder control: frozen embedding + blocks, trainable LM head only.
+# ---------------------------------------------------------------------------
+echo "--- Random-encoder control (--freeze-encoder) ---"
+name="causal_lm__${CONTROL_TOKENIZER}__${CONTROL_POS}__${CONTROL_ARCH}__${PRESET}__frozen"
+train_baseline "$name" \
+  --task causal_lm --tokenizer "$CONTROL_TOKENIZER" \
+  --pos-encoding "$CONTROL_POS" --arch "$CONTROL_ARCH" --freeze-encoder
+
+# ---------------------------------------------------------------------------
+# Figures.
+# ---------------------------------------------------------------------------
 if [[ -f "$ROOT/experiments/plot_results.py" ]]; then
   echo "[plot] experiments/plot_results.py"
-  if "$PYTHON" experiments/plot_results.py --results-dir "$OUT_DIR" \
+  # shellcheck disable=SC2086
+  if $PYTHON experiments/plot_results.py --results-dir "$OUT_DIR" \
       > "$LOG_DIR/plot.log" 2>&1; then
     echo "[ok ] plot_results.py"
   else
