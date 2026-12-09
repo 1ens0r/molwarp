@@ -34,7 +34,7 @@ import numpy as np
 
 METRIC_NAME: str = "synthesis2_pade_spectral_conformational"
 FAMILY: str = "C+D"
-PARAMS: dict[str, float] = {"beta": 3.0, "rho": 1.0, "eta": 3.0, "lam": 4.0}
+PARAMS: dict[str, float] = {"beta": 3.5, "rho": 1.0, "eta": 4.0, "lam": 4.0}
 
 
 def compute_w(graph_data: dict) -> float:
