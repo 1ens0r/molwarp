@@ -22,8 +22,13 @@
   - All 4 NeurIPS figures rendered in `experiments/figures/` (`fig1`–`fig4`).
   - **Key Finding:** Fixed-vocab 2D token-space distortion rank-orders downstream `val_bp_atom` at strict iso-FLOPs (`canonical` 3.505 < `adversarial` 3.650 < `bfs` 3.664 < `randomized` 3.922 < `spectral` 3.973 < `rcm` 4.063; `smirk_gpe` BPE degrades to 4.238; frozen random encoder 5.322).
 
+- [x] **Stage 1 & Stage 2 Pipeline + RTX 4050 (6 GB VRAM) Turnkey Handoff Package Merged into `main` (144/144 `pytest` Passing):**
+  - **Stage 1 Real Datasets (`experiments/download_datasets.py`):** Deterministic, resumable downloader & leakage-free Bemis-Murcko/Butina splitter for full QM9 (DFT 3D heavy-atom coords aligned to canonical RDKit indices, 3,054 uncharacterized filter, eV + Hartree targets, `qm9_scaffold` + `qm9_standard`), exact $\text{C}_7\text{H}_{10}\text{O}_2$ constitutional isomers (`data/processed/qm9_c7h10o2/`), ZINC250k, and high-distortion macrocycle/bridged-spiro stress benchmark (`data/processed/macrocycles/`), with `data/locked_test/` SHA256 isolation and `--smoke`/`--offline`/`--generate-conformers` support.
+  - **Stage 2 Failure-Mode Diagnosis (`experiments/schemas.py`, `experiments/diagnose_failures.py`, `experiments/plot_results.py`):** Unified 20-column `preds_*.parquet` schema, confound-controlled partial correlations + residualized OLS $R^2$ + bootstrap 95% CIs (controlling for `seq_len`, `fertility`, `n_heavy_atoms`, `xgboost_abs_error`), topology/ring-span/QM9-intensive-vs-extensive/PE×mask/causal-isolation tables, `worst_failure_cases.{json,md}`, Stage 3 handoff matrix (`stage3_autoresearch_input.parquet`), and diagnostic figures `fig5`–`fig8`.
+  - **RTX 4050 (6 GB VRAM) Bulletproof GPU Suite (`experiments/train_baselines.py`, `experiments/preflight_check.py`, `scripts/run_stage1_2_gpu.{sh,ps1}`, `docs/FRIEND_GPU_RUNBOOK.md`):** `bf16`/`fp16` AMP, gradient accumulation + `--effective-batch-size`, `MOLWARP_MICRO_BATCH` OOM override, >0.5% truncation fail-loud guard, `--require-real-data`, train-only QM9 z-score scaling, `DONE.json` + `preds_*.parquet` idempotent resume, and phased `--mode smoke | causal_priority | full_baselines` runners with `.tar.gz`/`.zip` result bundling.
+
 ### In Progress
-- **Transition to Stage 1–3 (Real Standard Datasets + Metric & Tokenizer Autoresearch):** Ready to lock `tests/invariants/`, download real QM9 (intensive 3D + C₇H₁₀O₂) / ZINC250k, and start DeepSeek autoresearch loops.
+- **Stage 2 GPU Execution (RTX 4050 6 GB):** Ready for teammate to run `scripts/run_stage1_2_gpu.{ps1,sh}` (`--mode smoke` -> `--mode causal_priority` -> `--mode full_baselines`) and send back bundled `results/stage2/` artifacts to unlock Stage 3 Metric Autoresearch ($\mathcal{W}$).
 
 ### Research Roadmap (Locked 5-Stage Scientific Flow)
 1. **Stage 1 — Standard Real Molecular Datasets:** Download and split standard high-signal benchmarks (QM9 stratified into intensive 3D electronic targets + 6,095 C₇H₁₀O₂ isomers, plus ZINC250k / GEOM-Drugs / Macrocycles) with zero-leakage Bemis-Murcko / Butina splits.
@@ -34,8 +39,8 @@
 
 ### To Do
 - [ ] **Lock Frozen Invariants:** Copy the staged invariant test into `tests/invariants/test_bijection_and_distortion_invariants.py` on `main`.
-- [ ] **Add Standard Dataset Downloader (`experiments/download_datasets.py`):** Fetch QM9 (with C₇H₁₀O₂ & 3,054 InChI-inconsistent filter) + ZINC250k / macrocycles and build leakage-free Bemis-Murcko/Butina splits.
-- [ ] **Audit GPU Baseline Results & Failure Modes:** Review teammate's RTX 4050 PR and run per-molecule error-vs-geometry diagnostics.
+- [x] **Add Standard Dataset Downloader (`experiments/download_datasets.py`):** Fetch QM9 (with C₇H₁₀O₂ & 3,054 InChI-inconsistent filter) + ZINC250k / macrocycles and build leakage-free Bemis-Murcko/Butina splits.
+- [ ] **Execute Stage 2 GPU Suite on RTX 4050 (`scripts/run_stage1_2_gpu.{ps1,sh}`):** Run `--mode smoke` -> `--mode causal_priority` -> `--mode full_baselines` and ingest bundled `results/stage2/` artifacts.
 - [ ] **Run Metric Autoresearch (Stage 3):** Discover and freeze the novel MolWarp metric $\mathcal{W}$ in `docs/MATH_SPEC.md`.
 - [ ] **Run Tokenizer Autoresearch (Stage 4) & Scale to 124M (Stage 5).**
 
