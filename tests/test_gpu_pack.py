@@ -370,6 +370,61 @@ def test_done_marker_config_hash_and_resume(tmp_path: Path) -> None:
     assert tb.main(stale_argv) == 1
 
 
+def test_done_marker_invalidated_on_data_rebuild(tmp_path: Path) -> None:
+    import train_baselines as tb
+
+    train, val = _lm_dataset(tmp_path)
+    out = tmp_path / "out"
+    run_argv = _base_args("causal_lm", train, val, out) + [
+        "--save-predictions",
+        "--run-name",
+        "rebuild_run",
+    ]
+    assert tb.main(run_argv) == 0
+
+    check_argv = _base_args("causal_lm", train, val, out) + [
+        "--run-name",
+        "rebuild_run",
+        "--check-done",
+    ]
+    assert tb.main(check_argv) == 0
+
+    # Rebuilding the training split changes its bytes (and fingerprint), so the
+    # stale DONE marker must be rejected on the next --check-done.
+    original = train.read_text(encoding="utf-8")
+    train.write_text(original + "\n", encoding="utf-8")
+    assert tb.main(check_argv) == 1
+
+
+def test_token_codec_caches_tokens() -> None:
+    import train_baselines as tb
+
+    class CountingBackend:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def tokenize(self, smiles: str) -> list[str]:
+            self.calls.append(smiles)
+            return list(smiles)
+
+    codec = tb.TokenCodec("canonical")
+    backend = CountingBackend()
+    codec.backend = backend
+
+    codec.build_vocab(["CCO", "c1ccccc1", "CCO"])
+    codec.encode_ids("CCO")
+    codec.encode_ids("c1ccccc1")
+    codec.encode_ids("CCN")
+
+    # Exactly one backend tokenization per unique SMILES across vocabulary
+    # construction and encoding (no redundant RDKit/graph traversals).
+    assert backend.calls.count("CCO") == 1
+    assert backend.calls.count("c1ccccc1") == 1
+    assert backend.calls.count("CCN") == 1
+    assert len(backend.calls) == 3
+
+
+
 def test_preflight_check_passes_on_cpu(tmp_path: Path) -> None:
     import preflight_check
 
@@ -418,6 +473,8 @@ def test_sh_and_ps1_driver_parity() -> None:
         "smoke",
         "causal_priority",
         "full_baselines",
+        "stage5",
+        "molwarp",
         "MOLWARP_MICRO_BATCH",
         "EFFECTIVE_BATCH_SIZE",
         "MAX_SEQ_LEN",
@@ -444,3 +501,7 @@ def test_sh_and_ps1_driver_parity() -> None:
         "smirk_gpe", "spe", "ape", "atom_in_smiles", "selfies", "safe",
     ):
         assert tokenizer in sh and tokenizer in ps1, tokenizer
+    # ZINC250k has no real regression targets under --require-real-data, so the
+    # unsupported ZINC XGBoost arm must be gone from both drivers.
+    assert "zinc250k__classical_xgb" not in sh
+    assert "zinc250k__classical_xgb" not in ps1

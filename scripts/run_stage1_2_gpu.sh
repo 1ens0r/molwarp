@@ -4,7 +4,8 @@
 # Modes (choose exactly one via --mode):
 #   smoke           - fast end-to-end validation of the whole pipeline
 #   causal_priority - highest-signal Stage 2 arms first (default)
-#   full_baselines  - all 12 baseline tokenizers + ZINC stress + bundle
+#   full_baselines  - all 13 baseline tokenizers + ZINC stress + bundle
+#   stage5          - MolWarpTokenizer vs SOTA head-to-head sweep + bundle
 #
 # Usage:
 #   bash scripts/run_stage1_2_gpu.sh --mode smoke
@@ -25,7 +26,7 @@ for arg in "$@"; do
   case "$arg" in
     --mode=*) MODE="${arg#--mode=}" ;;
     --mode) MODE="" ;;
-    smoke|causal_priority|full_baselines)
+    smoke|causal_priority|full_baselines|stage5)
       if [[ -z "$MODE" ]]; then MODE="$arg"; fi ;;
     --help|-h)
       sed -n '2,22p' "$0"; exit 0 ;;
@@ -80,8 +81,8 @@ if [[ "$MODE" == "smoke" ]]; then
   BUDGET_SEC="${BUDGET_SEC:-45}"
   N_BOOTSTRAP="${N_BOOTSTRAP:-200}"
 else
-  ISO_FLOPS="${ISO_FLOPS:-5e12}"
-  BUDGET_SEC="${BUDGET_SEC:-180}"
+  ISO_FLOPS="${ISO_FLOPS:-5e13}"
+  BUDGET_SEC="${BUDGET_SEC:-360}"
   N_BOOTSTRAP="${N_BOOTSTRAP:-1000}"
 fi
 LOG_DIR="$OUT_DIR/logs"
@@ -269,7 +270,7 @@ run_arm_force() { # XGBoost floor across seeds (seed differs from the global --s
 run_full_baselines() {
   prepare_datasets
   preflight
-  local tokenizers="canonical rcm spectral bfs randomized adversarial smirk_gpe spe ape atom_in_smiles selfies safe"
+  local tokenizers="molwarp canonical rcm spectral bfs randomized adversarial smirk_gpe spe ape atom_in_smiles selfies safe"
   local targets="gap,mu,r2,u0"
   for tok in $tokenizers; do
     run_arm "qm9_c7h10o2__causal_lm__${tok}__rope__causal__${PRESET}__s${SEED}" qm9_c7h10o2 \
@@ -278,15 +279,53 @@ run_full_baselines() {
       --task qm9_intensive --tokenizer "$tok" --pos-encoding rope --arch causal --targets "$targets"
   done
   # ZINC250k val_bp_atom & macrocycle stress evaluation at strict iso-FLOPs.
-  for tok in canonical rcm adversarial; do
+  for tok in molwarp canonical rcm adversarial; do
     run_arm "zinc250k__causal_lm__${tok}__rope__causal__${PRESET}__s${SEED}" zinc250k \
       --task causal_lm --tokenizer "$tok" --pos-encoding rope --arch causal
     run_arm "macrocycles__causal_lm__${tok}__rope__causal__${PRESET}__s${SEED}" macrocycles \
       --task causal_lm --tokenizer "$tok" --pos-encoding rope --arch causal
   done
-  run_arm "zinc250k__classical_xgb__s${SEED}" zinc250k \
-    --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal \
-    --targets gap,mu,r2,u0
+  # ZINC250k has no real regression targets under --require-real-data, so the
+  # classical XGBoost floor runs on the C7H10O2 regression split instead.
+  run_arm_force "qm9_c7h10o2__classical_xgb__s${SEED}" qm9_c7h10o2 "$SEED"
+  postprocess
+  bundle
+}
+
+run_stage5() {
+  prepare_datasets
+  preflight
+  local targets="gap,mu,r2,u0"
+  local sota="molwarp canonical rcm smirk_gpe atom_in_smiles selfies spe safe"
+  # Head-to-head: MolWarpTokenizer vs SOTA on QM9 regression, RoPE causal + MLM.
+  for dataset in qm9_c7h10o2 qm9_scaffold; do
+    for tok in $sota; do
+      for arch in causal mlm; do
+        local run_name="${dataset}__qm9_intensive__${tok}__rope__${arch}__${PRESET}__s${SEED}"
+        run_arm "$run_name" "$dataset" \
+          --task qm9_intensive --tokenizer "$tok" --pos-encoding rope --arch "$arch" \
+          --targets "$targets"
+      done
+    done
+    # NoPE control arms for the strongest traversals.
+    for tok in molwarp canonical rcm adversarial; do
+      for arch in causal mlm; do
+        local run_name="${dataset}__qm9_intensive__${tok}__nope__${arch}__${PRESET}__s${SEED}"
+        run_arm "$run_name" "$dataset" \
+          --task qm9_intensive --tokenizer "$tok" --pos-encoding nope --arch "$arch" \
+          --targets "$targets"
+      done
+    done
+  done
+  # ZINC250k causal-LM language-modelling across the same 8 tokenizers.
+  for tok in $sota; do
+    run_arm "zinc250k__causal_lm__${tok}__rope__causal__${PRESET}__s${SEED}" zinc250k \
+      --task causal_lm --tokenizer "$tok" --pos-encoding rope --arch causal
+  done
+  # 3-seed classical XGBoost floor on the C7H10O2 regression split.
+  for xseed in 0 1 2; do
+    run_arm_force "qm9_c7h10o2__classical_xgb__s${xseed}" qm9_c7h10o2 "$xseed" || true
+  done
   postprocess
   bundle
 }
@@ -295,7 +334,8 @@ case "$MODE" in
   smoke) run_smoke ;;
   causal_priority) run_causal_priority ;;
   full_baselines) run_full_baselines ;;
-  *) echo "Unknown --mode '$MODE' (choose smoke|causal_priority|full_baselines)"; exit 2 ;;
+  stage5) run_stage5 ;;
+  *) echo "Unknown --mode '$MODE' (choose smoke|causal_priority|full_baselines|stage5)"; exit 2 ;;
 esac
 
 echo "=== stage1_2 complete: mode=$MODE failures=$FAILURES ==="
