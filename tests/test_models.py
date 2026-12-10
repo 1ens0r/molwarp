@@ -422,6 +422,45 @@ def test_attention_distance_correlation_accepts_all_mask_ranks() -> None:
         assert math.isfinite(corr[0])
 
 
+def test_attention_distance_correlation_mask_kind_auto_3d_is_pairwise() -> None:
+    seq = 5
+    dist = (
+        torch.arange(seq).unsqueeze(0) - torch.arange(seq).unsqueeze(1)
+    ).abs().float()
+    # 3-D attention is [H, S, S]; a square 2-D mask is unambiguously pairwise.
+    attn = torch.softmax(-dist, dim=-1).unsqueeze(0)
+    mask = torch.ones(seq, seq, dtype=torch.bool)
+
+    auto = attention_distance_correlation(attn, dist, mask=mask)
+    pairwise = attention_distance_correlation(attn, dist, mask=mask, mask_kind="pairwise")
+    assert auto == pairwise
+
+
+def test_attention_distance_correlation_mask_kind_disambiguates_b_equals_s() -> None:
+    torch.manual_seed(0)
+    seq = 3
+    dist = torch.arange(seq).float().unsqueeze(0) - torch.arange(seq).float().unsqueeze(1)
+    dist = dist.abs()
+    attn = torch.rand(seq, 1, seq, seq)  # [B, H, S, S] with B == S
+    token_mask = torch.ones(seq, seq, dtype=torch.bool)
+    token_mask[0, :] = False  # batch 0 has no valid tokens
+
+    auto = attention_distance_correlation(attn, dist, mask=token_mask)
+    pairwise = attention_distance_correlation(
+        attn, dist, mask=token_mask, mask_kind="pairwise"
+    )
+    token = attention_distance_correlation(
+        attn, dist, mask=token_mask, mask_kind="token"
+    )
+
+    assert auto == pairwise  # auto preserves the historical pairwise choice
+    assert math.isfinite(token[0])
+    assert token != pairwise
+
+    with pytest.raises(ValueError):
+        attention_distance_correlation(attn, dist, mask=token_mask, mask_kind="bogus")
+
+
 def test_tied_embeddings_keep_padding_row_zero() -> None:
     model = _make_model("rope", "causal", tie_embeddings=True)
     assert model.lm_head is not None

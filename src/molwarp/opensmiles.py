@@ -125,6 +125,10 @@ def _lex_glyphs(smiles: str) -> List[str]:
                     k += 2
                     continue
                 if inner[k] == "@":
+                    if inner.startswith("@@", k):
+                        tokens.append("@@")
+                        k += 2
+                        continue
                     for stereo in _STEREO_BY_LENGTH:
                         if inner.startswith(stereo, k):
                             tokens.append(stereo)

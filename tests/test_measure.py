@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from rdkit import Chem
+from rdkit.Chem import AllChem
 
 from molwarp import measure
 from molwarp.measure import (
@@ -464,3 +465,63 @@ def test_compute_distortion_embeds_matching_w_star():
     # Legacy keys are still present and bounded.
     assert REQUIRED_KEYS <= combined.keys()
     _assert_bounds(combined)
+
+
+def test_force_field_energy_minimize_false_is_single_point_and_non_mutating():
+    mol = Chem.AddHs(_mol("CCO"))
+    AllChem.EmbedMolecule(mol, randomSeed=3)
+    conf_id = mol.GetConformer().GetId()
+    before = np.array(mol.GetConformer(conf_id).GetPositions(), dtype=float)
+
+    energy = measure._force_field_energy(mol, conf_id, minimize=False)
+
+    assert energy is not None and math.isfinite(energy)
+    after = np.array(mol.GetConformer(conf_id).GetPositions(), dtype=float)
+    np.testing.assert_array_equal(before, after)
+
+
+def test_force_field_energy_default_still_minimizes():
+    def _prepare() -> Chem.Mol:
+        embedded = Chem.AddHs(_mol("CCO"))
+        AllChem.EmbedMolecule(embedded, randomSeed=5)
+        return embedded
+
+    default_mol = _prepare()
+    explicit_mol = _prepare()
+    conf_id = default_mol.GetConformer().GetId()
+
+    e_default = measure._force_field_energy(default_mol, conf_id)
+    e_explicit = measure._force_field_energy(explicit_mol, conf_id, minimize=True)
+
+    assert e_default == pytest.approx(e_explicit)
+    np.testing.assert_array_equal(
+        default_mol.GetConformer(conf_id).GetPositions(),
+        explicit_mol.GetConformer(conf_id).GetPositions(),
+    )
+
+
+def test_energy_from_conformer_uses_single_point_energy():
+    mol = Chem.AddHs(_mol("CCO"))
+    AllChem.EmbedMolecule(mol, randomSeed=11)
+    conf_id = mol.GetConformer().GetId()
+
+    expected = measure._force_field_energy(mol, conf_id, minimize=False)
+    assert expected is not None
+    assert measure._energy_from_conformer(mol, conf_id) == pytest.approx(expected)
+
+
+def test_compute_distortion_exposes_conformer_audit_keys():
+    mol = _mol("CCO")
+    metrics = compute_distortion(mol, _char_tokens("CCO"))
+    ensemble = compute_boltzmann_3d_distances(mol)
+
+    assert metrics["conformer_3d_valid"] == 1.0
+    assert metrics["conformer_n_confs"] > 0.0
+    assert metrics["conformer_n_confs"] == float(ensemble["num_conformers"])
+    _assert_bounds(metrics)
+
+
+def test_compute_distortion_single_atom_conformer_audit_keys_are_zero():
+    metrics = compute_distortion(_mol("C"), ["C"])
+    assert metrics["conformer_3d_valid"] == 0.0
+    assert metrics["conformer_n_confs"] == 0.0
