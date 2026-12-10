@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
@@ -33,10 +33,19 @@ BASELINE_RECORD = ARTIFACTS_DIR / "track_a_baseline.json"
 DEFAULT_VAL_SPLIT = SPLITS_DIR / "track_a_val.smi"
 MAX_MS_PER_MOL = float(os.environ.get("MOLWARP_MAX_MS_PER_MOL", "2.0"))
 
+# Programmatic anti-degeneracy ceiling (MATH_SPEC / README anti-reward-hacking
+# contract): every emitted non-special token may span at most this many heavy
+# atoms and the closed vocabulary may not exceed this many entries.
+MAX_HEAVY_ATOMS_PER_TOKEN = int(os.environ.get("MOLWARP_MAX_ATOMS_PER_TOKEN", "2"))
+MAX_VOCAB_SIZE = int(os.environ.get("MOLWARP_MAX_VOCAB_SIZE", "512"))
+
 # Deterministic shared conformer cache (Stage 4 Track A speed contract).
+# The read-only fallback is only consulted when explicitly configured; there is
+# no hard-coded machine-specific path.
 CONFORMER_CACHE_PATH = ARTIFACTS_DIR / "track_a_conformer_cache.pkl"
-FALLBACK_CONFORMER_CACHE_PATH = Path(
-    "/home/raghav/molwarp/autoresearch/artifacts/track_a_conformer_cache.pkl"
+_SHARED_CONFORMER_CACHE_ENV = os.environ.get("MOLWARP_SHARED_CONFORMER_CACHE")
+FALLBACK_CONFORMER_CACHE_PATH = (
+    Path(_SHARED_CONFORMER_CACHE_ENV) if _SHARED_CONFORMER_CACHE_ENV else None
 )
 N_CONFS = 5
 SEED = 42
@@ -49,6 +58,120 @@ W_3D = 0.30
 
 
 _TEST_DIR_NAMES = frozenset({"test", "tests", "testing", "test_data", "testdata", "locked_test"})
+
+# Tokens that carry no molecular content and are therefore exempt from the
+# heavy-atom-per-token anti-degeneracy ceiling.
+_SPECIAL_TOKEN_NAMES = frozenset(
+    {
+        "[UNK]",
+        "[unk]",
+        "[PAD]",
+        "[pad]",
+        "[CLS]",
+        "[cls]",
+        "[SEP]",
+        "[sep]",
+        "[MASK]",
+        "[mask]",
+        "<pad>",
+        "<unk>",
+        "<s>",
+        "</s>",
+        "<bos>",
+        "<eos>",
+    }
+)
+
+_BRACKET_TOKEN_RE = re.compile(r"\[[^\]]*\]")
+_BRACKET_ELEMENT_RE = re.compile(r"([A-Z][a-z]?|[a-z]{1,2})")
+_UNBRACKETED_ATOM_RE = re.compile(r"[A-Z][a-z]?|[bcnops]|se|as|te")
+_HYDROGEN_SYMBOLS = frozenset({"H", "D", "T"})
+
+
+def _is_special_token(token: Any) -> bool:
+    text = str(token)
+    if text in _SPECIAL_TOKEN_NAMES:
+        return True
+    if text.startswith("<") and text.endswith(">"):
+        return text.lower() in _SPECIAL_TOKEN_NAMES
+    return False
+
+
+def _bracket_heavy_atom_count(inner: str) -> int:
+    """Count heavy atoms in a bracket-atom body such as ``C@@H`` or ``2H``."""
+    inner = re.sub(r"^\d+", "", inner)
+    match = _BRACKET_ELEMENT_RE.match(inner)
+    if not match:
+        return 0
+    symbol = match.group(1)
+    if symbol in _HYDROGEN_SYMBOLS:
+        return 0
+    if symbol in ("se", "as", "te"):
+        return 1
+    if symbol[0].isupper():
+        return 1
+    if symbol in ("b", "c", "n", "o", "p", "s"):
+        return 1
+    return 0
+
+
+def _token_heavy_atom_count(token: Any) -> int:
+    """Number of heavy atoms represented by a single emitted token string."""
+    text = str(token)
+    if not text:
+        return 0
+    count = 0
+    for match in _BRACKET_TOKEN_RE.finditer(text):
+        count += _bracket_heavy_atom_count(match.group(0)[1:-1])
+    remainder = _BRACKET_TOKEN_RE.sub("", text)
+    for match in _UNBRACKETED_ATOM_RE.finditer(remainder):
+        if match.group(0) in _HYDROGEN_SYMBOLS:
+            continue
+        count += 1
+    return count
+
+
+def _anti_degeneracy_violations(
+    token_sequences: Iterable[Iterable[Any]],
+    vocab_size: int,
+    *,
+    max_heavy_atoms: int | None = None,
+    max_vocab_size: int | None = None,
+) -> tuple[list[str], int]:
+    """Return ``(violations, max_heavy_atoms_seen)`` for the anti-degeneracy gate.
+
+    Any non-special emitted token spanning more than ``max_heavy_atoms`` heavy
+    atoms, or a vocabulary larger than ``max_vocab_size``, is a hard violation.
+    """
+    max_heavy_atoms = (
+        MAX_HEAVY_ATOMS_PER_TOKEN if max_heavy_atoms is None else int(max_heavy_atoms)
+    )
+    max_vocab_size = MAX_VOCAB_SIZE if max_vocab_size is None else int(max_vocab_size)
+    violations: list[str] = []
+    max_seen = 0
+
+    try:
+        vocab_int = int(vocab_size)
+    except (TypeError, ValueError):
+        vocab_int = 0
+    if vocab_int > max_vocab_size:
+        violations.append(
+            f"vocab_size {vocab_int} exceeds MAX_VOCAB_SIZE {max_vocab_size}"
+        )
+
+    for sequence in token_sequences:
+        for token in sequence:
+            if _is_special_token(token):
+                continue
+            atoms = _token_heavy_atom_count(token)
+            if atoms > max_seen:
+                max_seen = atoms
+    if max_seen > max_heavy_atoms:
+        violations.append(
+            f"max heavy atoms per token {max_seen} exceeds "
+            f"MAX_HEAVY_ATOMS_PER_TOKEN {max_heavy_atoms}"
+        )
+    return violations, max_seen
 
 
 def _assert_not_test_path(path: Path) -> None:
@@ -168,14 +291,18 @@ def _prepare_conformer_cache(smiles_list: list[str], measure_mod: Any) -> dict[A
     """Load or build the deterministic shared Track A conformer cache.
 
     Preference order: local ``autoresearch/artifacts/track_a_conformer_cache.pkl``
-    then a read-only fallback at ``/home/raghav/molwarp/autoresearch/artifacts/``.
-    Missing validation molecules are generated once and the merged cache is
-    persisted locally (never written back to the fallback path).
+    then, only when ``MOLWARP_SHARED_CONFORMER_CACHE`` is set, the read-only
+    fallback it points to.  Missing validation molecules are generated once and
+    the merged cache is persisted locally (never written back to the fallback).
     """
     from rdkit import Chem
 
+    candidates: list[Path] = [CONFORMER_CACHE_PATH]
+    if FALLBACK_CONFORMER_CACHE_PATH is not None:
+        candidates.append(FALLBACK_CONFORMER_CACHE_PATH)
+
     loaded: dict[Any, Any] | None = None
-    for candidate in (CONFORMER_CACHE_PATH, FALLBACK_CONFORMER_CACHE_PATH):
+    for candidate in candidates:
         try:
             if not candidate.exists():
                 continue
@@ -274,12 +401,16 @@ def _evaluate_tokenizer(
     smiles_list: list[str],
     measure_mod: Any,
     conformer_cache: dict[Any, Any] | None = None,
-) -> tuple[float, bool, float, dict[str, float]]:
-    """Return ``(val_metric, ok, mean_ms_per_mol, aggregates)``.
+) -> tuple[float, bool, float, dict[str, float], dict[str, float]]:
+    """Return ``(val_metric, ok, mean_ms_per_mol, aggregates, diagnostics)``.
 
     The primary ``val_metric`` is the mean frozen ``molwarp_distortion_W`` (lower
     is better).  ``mean_ms_per_mol`` measures strictly ``encode(mol) + decode``
     latency and excludes conformer generation / distortion scoring.
+
+    ``diagnostics`` carries the anti-degeneracy audit numbers
+    (``max_heavy_atoms_per_token`` and ``conformer_3d_valid_rate``) and never
+    affects the existing aggregate keys.
     """
     try:
         from rdkit import Chem
@@ -287,12 +418,21 @@ def _evaluate_tokenizer(
     except ModuleNotFoundError as exc:
         raise RuntimeError("RDKit is required to run eval_track_a.py.") from exc
 
+    diagnostics = {
+        "max_heavy_atoms_per_token": 0.0,
+        "conformer_3d_valid_rate": 0.0,
+    }
     if not _check_hf_interface(tokenizer):
         sys.stderr.write(
             "[eval_track_a] HuggingFace interface check failed "
             "(tokenize/encode/decode/convert_*/vocab_size).\n"
         )
-        return float("inf"), False, float("inf"), {}
+        return float("inf"), False, float("inf"), {}, diagnostics
+
+    try:
+        vocab_size = int(tokenizer.vocab_size)
+    except (TypeError, ValueError):
+        vocab_size = 0
 
     totals = {
         "w": 0.0,
@@ -304,6 +444,8 @@ def _evaluate_tokenizer(
         "fertility": 0.0,
     }
     n_valid = 0
+    n_conformer_valid = 0
+    emitted_token_sequences: list[list[str]] = []
     bijection_ok = True
     total_encdec_seconds = 0.0
     unk_token = getattr(tokenizer, "unk_token", "[UNK]")
@@ -326,6 +468,7 @@ def _evaluate_tokenizer(
             bijection_ok = False
             break
         total_encdec_seconds += t1 - t0
+        emitted_token_sequences.append(list(tokens_1))
 
         # Determinism and atom-order invariance (untimed gates).
         try:
@@ -392,9 +535,41 @@ def _evaluate_tokenizer(
         totals["fertility"] += float(metrics.get("fertility", 0.0))
         n_valid += 1
 
+        # Diagnostic only: did this molecule yield a usable 3D ensemble?
+        try:
+            ensemble = measure_mod.compute_boltzmann_3d_distances(
+                mol,
+                n_confs=N_CONFS,
+                seed=SEED,
+                conformer_cache=conformer_cache,
+            )
+            if ensemble is not None and (
+                int(ensemble.get("num_conformers", 0)) > 0
+                or mol.GetNumAtoms() < 2
+            ):
+                n_conformer_valid += 1
+        except Exception:  # noqa: BLE001 - diagnostics must never fail the run
+            pass
+
+    violations, max_heavy_atoms_seen = _anti_degeneracy_violations(
+        emitted_token_sequences, vocab_size
+    )
+    diagnostics = {
+        "max_heavy_atoms_per_token": float(max_heavy_atoms_seen),
+        "conformer_3d_valid_rate": (
+            float(n_conformer_valid) / float(n_valid) if n_valid else 0.0
+        ),
+    }
+    if violations:
+        for violation in violations:
+            sys.stderr.write(
+                f"[eval_track_a] Anti-degeneracy gate failed: {violation}\n"
+            )
+        bijection_ok = False
+
     mean_ms = (total_encdec_seconds * 1000.0) / max(n_valid, 1)
     if n_valid == 0:
-        return float("inf"), False, mean_ms, {}
+        return float("inf"), False, mean_ms, {}, diagnostics
 
     means = {key: value / n_valid for key, value in totals.items()}
     aggregates = {
@@ -416,7 +591,7 @@ def _evaluate_tokenizer(
         )
         bijection_ok = False
 
-    return val_metric, bijection_ok, mean_ms, aggregates
+    return val_metric, bijection_ok, mean_ms, aggregates, diagnostics
 
 
 def _load_baseline_metric() -> float:
@@ -433,12 +608,14 @@ def _emit_metrics(
     ms_per_mol: float,
     runtime_sec: float,
     aggregates: dict[str, float] | None = None,
+    diagnostics: dict[str, float] | None = None,
 ) -> None:
     if math.isfinite(baseline_metric) and baseline_metric > 0 and math.isfinite(val_metric):
         delta_pct = ((val_metric - baseline_metric) / baseline_metric) * 100.0
     else:
         delta_pct = float("nan")
 
+    diagnostics = diagnostics or {}
     print(f"val_metric: {val_metric:.6f}")
     print(f"baseline_metric: {baseline_metric:.6f}")
     print(f"delta_pct: {delta_pct:.4f}")
@@ -446,6 +623,14 @@ def _emit_metrics(
     print(f"flops_or_ms_per_mol: {ms_per_mol:.6f}")
     print(f"peak_vram_mb: 0.000000")
     print(f"runtime_sec: {runtime_sec:.4f}")
+    print(
+        "max_heavy_atoms_per_token: "
+        f"{diagnostics.get('max_heavy_atoms_per_token', float('nan')):.6f}"
+    )
+    print(
+        "conformer_3d_valid_rate: "
+        f"{diagnostics.get('conformer_3d_valid_rate', float('nan')):.6f}"
+    )
     if aggregates:
         print(f"legacy_composite: {aggregates.get('legacy_composite', float('nan')):.6f}")
         print(f"norm_edge_span: {aggregates.get('norm_edge_span', float('nan')):.6f}")
@@ -478,7 +663,7 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
             "Delegate baseline tokenizers (Canonical SMILES, SPE, SAFE, SELFIES) to a DeepSeek worker first."
         ) from exc
 
-    val_metric, tok_ok, ms_per_mol, aggregates = _evaluate_tokenizer(
+    val_metric, tok_ok, ms_per_mol, aggregates, diagnostics = _evaluate_tokenizer(
         baseline_tok, smiles_list, measure_mod, conformer_cache=conformer_cache
     )
     invariants_pass = bool(inv_ok and tok_ok)
@@ -525,6 +710,7 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
         ms_per_mol,
         runtime_sec,
         aggregates,
+        diagnostics,
     )
     return 0 if invariants_pass else 1
 
@@ -546,7 +732,7 @@ def main() -> int:
         conformer_cache = _prepare_conformer_cache(smiles_list, measure_mod)
         candidate = _load_candidate()
         inv_ok = _run_invariants_pytest()
-        val_metric, tok_ok, ms_per_mol, aggregates = _evaluate_tokenizer(
+        val_metric, tok_ok, ms_per_mol, aggregates, diagnostics = _evaluate_tokenizer(
             candidate, smiles_list, measure_mod, conformer_cache=conformer_cache
         )
         invariants_pass = bool(inv_ok and tok_ok)
@@ -559,6 +745,7 @@ def main() -> int:
             ms_per_mol,
             runtime_sec,
             aggregates,
+            diagnostics,
         )
         return 0 if invariants_pass else 1
     except Exception as exc:  # noqa: BLE001 — fail closed on any error

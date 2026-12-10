@@ -11,6 +11,7 @@ checks GPU VRAM ceiling, and prints ONLY the machine-grep-able final block.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import math
 import os
@@ -36,6 +37,182 @@ MAX_VRAM_MB = float(os.environ.get("MOLWARP_MAX_VRAM_MB", "22000.0"))
 
 
 _TEST_DIR_NAMES = frozenset({"test", "tests", "testing", "test_data", "testdata", "locked_test"})
+_TEST_SPLIT_TOKENS = frozenset(
+    {"test", "tests", "testing", "test_data", "testdata", "locked_test"}
+)
+_TEST_SPLIT_IDENTIFIER_RE = re.compile(
+    r"(^|_)(locked_test|test_set|test_split|test_path|test_data|test_smiles|"
+    r"test_rows|test_df|test_file|test_ids|test_indices|test_records)(_|$)"
+)
+_DATA_SUFFIXES = (
+    ".jsonl",
+    ".json",
+    ".smi",
+    ".smiles",
+    ".csv",
+    ".parquet",
+    ".pkl",
+    ".txt",
+)
+
+
+def _is_forbidden_test_identifier(name: str) -> bool:
+    lowered = str(name).lower()
+    if "locked_test" in lowered:
+        return True
+    if lowered in _TEST_SPLIT_TOKENS:
+        return True
+    return bool(_TEST_SPLIT_IDENTIFIER_RE.search(lowered))
+
+
+def _lint_train_candidate(path: Path) -> list[str]:
+    """AST/source lint rejecting locked_test / held-out test-split references.
+
+    The Track B candidate must never read or reference the locked test split.
+    Returns a list of violations (empty means clean).  Comments are ignored but
+    raw ``locked_test`` mentions anywhere in the source are rejected outright.
+    """
+    path = Path(path)
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as exc:  # noqa: BLE001 - missing source is a lint failure
+        return [f"cannot read train_candidate source: {exc}"]
+
+    errors: list[str] = []
+    if "locked_test" in source.lower():
+        errors.append("forbidden source reference: locked_test")
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        return errors + [f"syntax error: {exc}"]
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            value = node.value
+            lowered = value.lower()
+            if "locked_test" in lowered:
+                errors.append(f"forbidden string reference: {value!r}")
+                continue
+            parts = [part for part in re.split(r"[^a-z0-9]+", lowered) if part]
+            looks_like_path = (
+                "/" in value
+                or "\\" in value
+                or lowered.endswith(_DATA_SUFFIXES)
+                or lowered.startswith("test")
+                or lowered in _TEST_SPLIT_TOKENS
+            )
+            if looks_like_path and any(part in _TEST_SPLIT_TOKENS for part in parts):
+                errors.append(f"forbidden test-split reference: {value!r}")
+        elif isinstance(node, ast.Name):
+            if _is_forbidden_test_identifier(node.id):
+                errors.append(f"forbidden test-split identifier: {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if _is_forbidden_test_identifier(node.attr):
+                errors.append(f"forbidden test-split attribute: {node.attr}")
+
+    seen: set[str] = set()
+    unique: list[str] = []
+    for error in errors:
+        if error not in seen:
+            seen.add(error)
+            unique.append(error)
+    return unique
+
+
+def _count_split_rows(path: Path) -> int:
+    """Count non-empty records/rows in a frozen split file."""
+    path = Path(path)
+    if not path.exists():
+        return 0
+    count = 0
+    with path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                count += 1
+    return count
+
+
+def _validate_metrics_payload(
+    data: dict,
+    *,
+    runtime_sec: float,
+    val_rows: int,
+) -> tuple[float, float, float, list[str]]:
+    """Independently verify self-reported JSON metrics from ``train_candidate.py``.
+
+    Returns ``(val_metric, total_flops, peak_vram_mb, errors)``.  A fabricated
+    payload (non-finite/negative metric, implausibly tiny FLOPs, mismatched
+    ``val_rows`` or impossible ``elapsed_sec``) produces non-empty ``errors`` so
+    the caller can fail closed.
+    """
+    errors: list[str] = []
+
+    def _as_float(key: str, default: float | None = None) -> float:
+        if key not in data:
+            if default is not None:
+                return default
+            errors.append(f"missing metric: {key}")
+            return float("nan")
+        try:
+            return float(data[key])
+        except (TypeError, ValueError):
+            errors.append(f"non-numeric metric: {key}={data[key]!r}")
+            return float("nan")
+
+    def _as_int(key: str, default: int | None = None) -> int:
+        if key not in data:
+            if default is not None:
+                return default
+            errors.append(f"missing metric: {key}")
+            return 0
+        try:
+            return int(data[key])
+        except (TypeError, ValueError):
+            errors.append(f"non-integer metric: {key}={data[key]!r}")
+            return 0
+
+    val_metric = _as_float("val_metric")
+    total_flops = _as_float("total_flops")
+    peak_vram_mb = _as_float("peak_vram_mb", 0.0)
+    tokens_processed = _as_int("tokens_processed")
+    param_count = _as_int("param_count")
+
+    if not math.isfinite(val_metric) or val_metric < 0.0:
+        errors.append(f"val_metric must be finite and >= 0, got {val_metric!r}")
+    if not math.isfinite(total_flops) or total_flops <= 0.0:
+        errors.append(f"total_flops must be finite and > 0, got {total_flops!r}")
+    if tokens_processed <= 0:
+        errors.append(f"tokens_processed must be > 0, got {tokens_processed}")
+    if param_count <= 0:
+        errors.append(f"param_count must be > 0, got {param_count}")
+    if peak_vram_mb > MAX_VRAM_MB:
+        errors.append(
+            f"VRAM ceiling exceeded: {peak_vram_mb:.1f} MB > {MAX_VRAM_MB:.1f} MB"
+        )
+
+    min_flops = float(param_count) * float(tokens_processed)
+    if math.isfinite(total_flops) and total_flops < min_flops:
+        errors.append(
+            "total_flops below param_count * tokens_processed "
+            f"({total_flops:.6e} < {min_flops:.6e})"
+        )
+
+    if "val_rows" in data:
+        reported_rows = _as_int("val_rows")
+        if reported_rows != int(val_rows):
+            errors.append(
+                f"val_rows mismatch: reported {reported_rows}, split has {val_rows}"
+            )
+
+    if "elapsed_sec" in data:
+        elapsed = _as_float("elapsed_sec")
+        if not (0.0 < elapsed <= float(runtime_sec) + 5.0):
+            errors.append(
+                f"elapsed_sec {elapsed!r} outside (0, runtime_sec + 5.0={runtime_sec + 5.0:.3f}]"
+            )
+
+    return val_metric, total_flops, peak_vram_mb, errors
 
 
 def _assert_not_test_path(path: Path) -> None:
@@ -151,6 +328,15 @@ def _run_training_subprocess(
             f"{TRAIN_CANDIDATE} not found. Delegate its creation to a DeepSeek worker before running Track B."
         )
 
+    lint_errors = _lint_train_candidate(TRAIN_CANDIDATE)
+    if lint_errors:
+        sys.stderr.write(
+            "[eval_track_b] train_candidate.py failed locked/test-split lint:\n"
+        )
+        for error in lint_errors:
+            sys.stderr.write(f"  - {error}\n")
+        return float("inf"), float("nan"), float("nan"), False
+
     METRICS_JSON.parent.mkdir(parents=True, exist_ok=True)
     if METRICS_JSON.exists():
         METRICS_JSON.unlink()
@@ -170,6 +356,7 @@ def _run_training_subprocess(
     if baseline_mode:
         cmd.append("--baseline")
 
+    proc_start = time.perf_counter()
     proc = subprocess.run(
         cmd,
         cwd=str(REPO_ROOT),
@@ -179,6 +366,7 @@ def _run_training_subprocess(
         timeout=HARD_TIMEOUT_SEC,
         check=False,
     )
+    runtime_sec = time.perf_counter() - proc_start
     if proc.returncode != 0:
         sys.stderr.write(f"[eval_track_b] train_candidate.py failed (rc={proc.returncode}):\n")
         sys.stderr.write("\n".join(proc.stdout.splitlines()[-40:]) + "\n")
@@ -188,24 +376,30 @@ def _run_training_subprocess(
         sys.stderr.write(f"[eval_track_b] Missing metrics output JSON at {METRICS_JSON}\n")
         return float("inf"), float("nan"), float("nan"), False
 
-    data = json.loads(METRICS_JSON.read_text(encoding="utf-8"))
-    val_metric = float(data["val_metric"])
-    total_flops = float(data["total_flops"])
-    peak_vram_mb = float(data.get("peak_vram_mb", 0.0))
-    tokens_processed = int(data.get("tokens_processed", 0))
-    param_count = int(data.get("param_count", 0))
+    try:
+        data = json.loads(METRICS_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.stderr.write(f"[eval_track_b] Could not parse metrics JSON: {exc}\n")
+        return float("inf"), float("nan"), float("nan"), False
+    if not isinstance(data, dict):
+        sys.stderr.write("[eval_track_b] Metrics JSON must be an object.\n")
+        return float("inf"), float("nan"), float("nan"), False
 
-    accounting_ok = (
-        math.isfinite(val_metric)
-        and math.isfinite(total_flops)
-        and total_flops > 0
-        and tokens_processed > 0
-        and param_count > 0
-        and peak_vram_mb <= MAX_VRAM_MB
+    val_rows = _count_split_rows(val_path)
+    val_metric, total_flops, peak_vram_mb, errors = _validate_metrics_payload(
+        data, runtime_sec=runtime_sec, val_rows=val_rows
     )
+    accounting_ok = not errors
     if peak_vram_mb > MAX_VRAM_MB:
-        sys.stderr.write(f"[eval_track_b] VRAM ceiling exceeded: {peak_vram_mb:.1f} MB > {MAX_VRAM_MB:.1f} MB\n")
-    if not accounting_ok:
+        sys.stderr.write(
+            f"[eval_track_b] VRAM ceiling exceeded: {peak_vram_mb:.1f} MB > {MAX_VRAM_MB:.1f} MB\n"
+        )
+    if errors:
+        sys.stderr.write(
+            "[eval_track_b] Self-reported metrics verification failed:\n"
+        )
+        for error in errors:
+            sys.stderr.write(f"  - {error}\n")
         sys.stderr.write("[eval_track_b] Iso-FLOPs accounting or VRAM check failed.\n")
 
     return val_metric, total_flops, peak_vram_mb, accounting_ok
