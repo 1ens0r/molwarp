@@ -33,6 +33,7 @@ import inspect
 import json
 import math
 import os
+import random
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -68,6 +69,12 @@ TOKENIZER_NAMES: tuple[str, ...] = (
     "safe",
     "molwarp",
 )
+
+#: Extra arm added only under ``--fit-on-train``: a closed ``<=512`` MolWarp
+#: tokenizer whose fragment vocabulary is mined strictly from ``train.parquet``.
+#: It is reported *alongside* the frozen ``molwarp`` v1 arm (never replacing it)
+#: so Stage 4 ``beats_molwarp_v1_on_W`` deltas remain meaningful.
+TRAIN_FITTED_MOLWARP_NAME = "molwarp_train_fitted"
 
 #: Dataset -> list of parquet stems, in priority order.  ``macrocycles`` adds
 #: ``all.parquet`` so the panel can still reach ``--max-mols`` when the val
@@ -130,6 +137,9 @@ def _accepts_corpus(cls: type) -> bool:
 def build_tokenizer(name: str, corpus: Sequence[str] | None = None) -> Any:
     """Instantiate ``name``, fitting strictly on ``corpus`` when supported."""
 
+    if name == TRAIN_FITTED_MOLWARP_NAME:
+        baselines = importlib.import_module("molwarp.baselines")
+        return baselines.build_train_fitted_tokenizer("molwarp", list(corpus or ()))
     cls = _tokenizer_class(name)
     if corpus is not None and _accepts_corpus(cls):
         try:
@@ -142,6 +152,8 @@ def build_tokenizer(name: str, corpus: Sequence[str] | None = None) -> Any:
 def fit_support(name: str) -> str:
     """Return a human-readable note on whether ``--fit-on-train`` applied."""
 
+    if name == TRAIN_FITTED_MOLWARP_NAME:
+        return "corpus"
     return "corpus" if _accepts_corpus(_tokenizer_class(name)) else "default"
 
 
@@ -163,8 +175,21 @@ def _smiles_column(frame: Any) -> str:
     raise KeyError(f"No SMILES column found in parquet columns {list(frame.columns)}")
 
 
-def load_train_corpus(data_root: Path | str, dataset: str) -> list[str] | None:
-    """Load ``<dataset>/train.parquet`` canonical SMILES for leakage-free fitting."""
+def load_train_corpus(
+    data_root: Path | str,
+    dataset: str,
+    *,
+    limit: int = 5000,
+    seed: int = 42,
+) -> list[str] | None:
+    """Load ``<dataset>/train.parquet`` canonical SMILES for fitting only.
+
+    Always reads ``train.parquet`` (never val/test), deduplicates and — when
+    ``limit > 0`` and the split is larger — deterministically subsamples exactly
+    ``limit`` molecules with ``random.Random(seed)``.  ``limit=0`` uses the full
+    train split.  This keeps ``--fit-on-train`` under ~15 s even for ZINC250k's
+    198k training molecules while remaining strictly leakage-free.
+    """
 
     path = Path(data_root) / dataset / "train.parquet"
     if not path.exists():
@@ -179,6 +204,8 @@ def load_train_corpus(data_root: Path | str, dataset: str) -> list[str] | None:
             continue
         seen.add(value)
         corpus.append(value)
+    if limit and len(corpus) > int(limit):
+        corpus = random.Random(int(seed)).sample(corpus, int(limit))
     return corpus or None
 
 
@@ -313,6 +340,16 @@ def evaluate_molecule(
     if mol is None:
         return []
     canonical = Chem.MolToSmiles(mol, isomericSmiles=True, canonical=True)
+
+    # Compute the expected InChIKey from the *original 2D* molecule **before**
+    # attaching any ``coords_3d.npz`` conformer.  Those stored coordinates are
+    # heavy-atom-only (no explicit H); grafting them onto a 2D mol makes RDKit's
+    # 3D stereo perception lose tetrahedral ``@``/``@@`` centres, which would
+    # spuriously deflate ``bijection_rate`` (e.g. QM9 0.4315).  The decoded
+    # token SMILES are re-parsed in 2D, so the reference must be 2D as well.
+    with rdBase.BlockLogs():
+        reference_key = inchi.MolToInchiKey(mol)
+
     mol = _attach_conformer(mol, molecule.get("coords"))
 
     cache = conformer_cache if conformer_cache is not None else {}
@@ -327,7 +364,6 @@ def evaluate_molecule(
 
     # Heavy graph is identical for every tokenizer -> build it once.
     heavy, _local, edges, ring, bond_order, dist_2d = measure._heavy_local_graph(mol)
-    reference_key = inchi.MolToInchiKey(mol)
 
     rows: list[dict[str, Any]] = []
     for name, tokenizer in tokenizers.items():
@@ -644,6 +680,7 @@ def run(
     max_mols: int = 2000,
     seed: int = 42,
     fit_on_train: bool = False,
+    fit_train_limit: int = 5000,
     n_confs: int = 3,
     n_bootstrap: int = 1000,
     workers: int | None = None,
@@ -667,16 +704,37 @@ def run(
             print(f"[phase2_cpu] skipping {dataset}: no parseable molecules")
             continue
 
-        corpus = load_train_corpus(data_root, dataset) if fit_on_train else None
-        fit_notes = {name: ("corpus" if corpus is not None and fit_support(name) == "corpus" else "default") for name in TOKENIZER_NAMES}
+        corpus = (
+            load_train_corpus(
+                data_root, dataset, limit=fit_train_limit, seed=seed
+            )
+            if fit_on_train
+            else None
+        )
+        tokenizer_names = list(TOKENIZER_NAMES)
+        # Report the train-only fitted MolWarp variant *alongside* the frozen
+        # ``molwarp`` v1 arm so Stage 4 deltas remain anchored to the frozen
+        # baseline.  Only added when a real train corpus is available.
+        if fit_on_train and corpus is not None:
+            tokenizer_names.append(TRAIN_FITTED_MOLWARP_NAME)
+        fit_notes = {
+            name: (
+                "corpus"
+                if corpus is not None and fit_support(name) == "corpus"
+                else "default"
+            )
+            for name in tokenizer_names
+        }
         tokenizer_specs = [
             (name, corpus if fit_notes[name] == "corpus" else None)
-            for name in TOKENIZER_NAMES
+            for name in tokenizer_names
         ]
 
         print(
             f"[phase2_cpu] {dataset}: {len(molecules)} molecules, "
-            f"{len(tokenizer_specs)} tokenizers, n_confs={n_confs}"
+            f"{len(tokenizer_specs)} tokenizers, n_confs={n_confs}, "
+            f"fit_on_train={fit_on_train}, "
+            f"train_corpus={len(corpus) if corpus else 0}"
         )
         started = time.perf_counter()
         all_rows: list[dict[str, Any]] = []
@@ -742,9 +800,10 @@ def run(
         "max_mols": max_mols,
         "seed": seed,
         "fit_on_train": bool(fit_on_train),
+        "fit_train_limit": int(fit_train_limit),
         "n_confs": n_confs,
         "n_bootstrap": n_bootstrap,
-        "tokenizers": list(TOKENIZER_NAMES),
+        "tokenizers": sorted({row["tokenizer"] for row in all_summaries}),
         "dataset_summaries": dataset_payloads,
         "stage4_csv": str(stage4),
     }
@@ -773,6 +832,15 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Fit corpus-accepting baselines strictly on <dataset>/train.parquet.",
     )
+    parser.add_argument(
+        "--fit-train-limit",
+        type=int,
+        default=5000,
+        help=(
+            "Max train molecules used for --fit-on-train fitting (deterministic "
+            "seed sampling). 0 = full train split (ZINC250k: 198k molecules)."
+        ),
+    )
     parser.add_argument("--n-confs", type=int, default=3)
     parser.add_argument("--bootstrap", type=int, default=1000)
     parser.add_argument(
@@ -796,6 +864,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_mols=args.max_mols,
             seed=args.seed,
             fit_on_train=args.fit_on_train,
+            fit_train_limit=args.fit_train_limit,
             n_confs=args.n_confs,
             n_bootstrap=args.bootstrap,
             workers=args.workers,
