@@ -104,48 +104,40 @@ assert len(STATIC_VOCAB) <= 512, len(STATIC_VOCAB)
 assert max(_atom_count(t) for t in STATIC_VOCAB) <= 2
 
 
-def _greedy_lex(text: str) -> List[str]:
-    """Greedy longest-match over the fixed static vocabulary (base-glyph fallback)."""
+def _optimal_lex(text: str) -> List[str]:
+    """Minimum-token dynamic-programming lexer over the fixed static vocab.
+
+    Partitions ``text`` into the fewest static tokens (single base-glyph
+    fallback), preferring longer tokens on ties.  Deterministic and lossless:
+    ``"".join(_optimal_lex(text)) == text`` for every input, and every emitted
+    token is in the closed vocabulary, so no ``[UNK]`` is ever produced.
+    """
+    n = len(text)
+    inf = n + 1
+    dp = [inf] * (n + 1)
+    choice: List[str] = [""] * (n + 1)
+    dp[n] = 0
+    for i in range(n - 1, -1, -1):
+        best = inf
+        best_tok = text[i]
+        for length in _LENGTHS:
+            if i + length <= n and text[i:i + length] in _STATIC_VOCAB_SET:
+                cost = 1 + dp[i + length]
+                if cost < best:
+                    best = cost
+                    best_tok = text[i:i + length]
+        if 1 + dp[i + 1] < best:
+            best = 1 + dp[i + 1]
+            best_tok = text[i]
+        dp[i] = best
+        choice[i] = best_tok
     tokens: List[str] = []
     i = 0
-    n = len(text)
     while i < n:
-        for length in _LENGTHS:
-            candidate = text[i:i + length]
-            if candidate in _STATIC_VOCAB_SET:
-                tokens.append(candidate)
-                i += length
-                break
-        else:
-            # Base-glyph fallback guarantees 0% [UNK] on arbitrary input.
-            tokens.append(text[i])
-            i += 1
+        token = choice[i]
+        tokens.append(token)
+        i += len(token)
     return tokens
-
-
-def _structural_lex(smiles: str) -> List[str]:
-    """Atom-anchored chunk lexer with safe adjacent <=2-atom pair merges."""
-    spans = [(m.start(), m.end()) for m in _ATOM_RE.finditer(smiles)]
-    base: List[str] = []
-    for i, (start, end) in enumerate(spans):
-        stop = spans[i + 1][0] if i + 1 < len(spans) else len(smiles)
-        chunk = smiles[start:stop]
-        if chunk in _STATIC_VOCAB_SET:
-            base.append(chunk)
-            continue
-        atom_part = smiles[start:end]
-        base.extend([atom_part] if atom_part in _STATIC_VOCAB_SET else _greedy_lex(atom_part))
-        base.extend(_greedy_lex(chunk[len(atom_part):]))
-    if not base:
-        return base
-    merged: List[str] = [base[0]]
-    for token in base[1:]:
-        combined = merged[-1] + token
-        if combined in _STATIC_VOCAB_SET and _atom_count(combined) <= 2:
-            merged[-1] = combined
-        else:
-            merged.append(token)
-    return merged
 
 
 def _canonical_mol(mol_or_smiles: MolLike):
@@ -318,11 +310,11 @@ class CandidateTokenizer(BaseMolWarpTokenizer):
                 continue
             seen_smiles.add(smiles)
             arrays = _bond_arrays(Chem.MolFromSmiles(smiles))
-            for tokens in (_greedy_lex(smiles), _structural_lex(smiles)):
-                score = _proxy_w(arrays, _atom_positions(smiles, tokens))
-                if best_proxy is None or score < best_proxy:
-                    best_proxy = score
-                    best_tokens = tokens
+            tokens = _optimal_lex(smiles)
+            score = _proxy_w(arrays, _atom_positions(smiles, tokens))
+            if best_proxy is None or score < best_proxy:
+                best_proxy = score
+                best_tokens = tokens
         return best_tokens
 
     def encode(self, mol_or_smiles: MolLike) -> List[str]:
