@@ -157,6 +157,7 @@ QM9_PARQUET_COLUMNS = [
     "homo_ha",
     "lumo_ha",
     "gap_ha",
+    "is_synthetic_targets",
 ]
 
 ZINC_PARQUET_COLUMNS = [
@@ -259,6 +260,13 @@ OFFLINE_DRUG_LIKE = (
     "O=C1NS(=O)(=O)c2ccccc21",
     "O=c1ccc2ccccc2o1",
     "OC(=O)CN(CCN(CC(=O)O)CC(=O)O)CC(=O)O",
+    # Explicit enantiomer pairs: identical 14-char InChIKey connectivity block,
+    # distinct full InChIKey.  These must survive deduplication and stay in the
+    # same split so stereoisomers can never straddle train/val/test.
+    "C[C@H](N)C(=O)O",
+    "C[C@@H](N)C(=O)O",
+    "C[C@H](O)C(=O)O",
+    "C[C@@H](O)C(=O)O",
 )
 
 # Macrocycles, bridged / spiro / cage polycycles.
@@ -727,6 +735,60 @@ def _generic_group_key(record: dict, cluster_of: dict[int, int]) -> str:
     return "cluster:%04d" % cluster_of.get(int(record["mol_id"]), int(record["mol_id"]))
 
 
+def _scaffold_connectivity_group_keys(records: Sequence[dict]) -> list[str]:
+    """Union-find group keys over Bemis-Murcko scaffold + InChIKey connectivity.
+
+    Records that share either a scaffold or a 14-character InChIKey connectivity
+    block are forced into a single group.  This keeps stereoisomers and other
+    connectivity-isomers of the same skeleton in the same train/val/test split
+    instead of letting them leak across splits.
+    """
+
+    n_records = len(records)
+    parent = list(range(n_records))
+
+    def find(index: int) -> int:
+        root = index
+        while parent[root] != root:
+            root = parent[root]
+        while parent[index] != root:
+            parent[index], index = root, parent[index]
+        return root
+
+    def union(first: int, second: int) -> None:
+        root_first = find(first)
+        root_second = find(second)
+        if root_first != root_second:
+            parent[root_second] = root_first
+
+    seen_scaffold: dict[str, int] = {}
+    seen_connectivity: dict[str, int] = {}
+    for index, record in enumerate(records):
+        scaffold_key = _scaffold_group_key(record)
+        if scaffold_key in seen_scaffold:
+            union(index, seen_scaffold[scaffold_key])
+        else:
+            seen_scaffold[scaffold_key] = index
+        connectivity = _normalize_leakage_value(record.get("inchikey_connectivity", ""))
+        if connectivity:
+            if connectivity in seen_connectivity:
+                union(index, seen_connectivity[connectivity])
+            else:
+                seen_connectivity[connectivity] = index
+
+    members: dict[int, list[int]] = {}
+    for index in range(n_records):
+        members.setdefault(find(index), []).append(index)
+
+    key_of_index = [""] * n_records
+    for indices in members.values():
+        representative = min(records[index]["canonical_smiles"] for index in indices)
+        group_key = "group:" + representative
+        for index in indices:
+            key_of_index[index] = group_key
+    return key_of_index
+
+
 def _butina_cluster_map(records: Sequence[dict], config: DatasetConfig) -> dict[int, int]:
     if not records:
         return {}
@@ -1049,6 +1111,7 @@ def _record_from_molecule(
     atomic_numbers: Sequence[int],
     targets: dict,
     reference_smiles: str | None = None,
+    is_synthetic_targets: bool = False,
 ) -> dict:
     _verify_alignment(molecule_id, atomic_numbers, coords, reference_smiles)
     inchikey = safe_inchikey(canonical_mol)
@@ -1067,6 +1130,7 @@ def _record_from_molecule(
         "generic_scaffold": murcko_scaffold(canonical_mol, generic=True),
         "atomic_numbers": ",".join(str(number) for number in atomic_numbers),
         "coords": coords,
+        "is_synthetic_targets": bool(is_synthetic_targets),
     }
     for target in QM9_TARGET_COLUMNS + ["homo_ha", "lumo_ha", "gap_ha"]:
         record[target] = float(targets.get(target, float("nan")))
@@ -1074,27 +1138,22 @@ def _record_from_molecule(
 
 
 def _deduplicate_qm9(records: Sequence[dict]) -> tuple[list[dict], int]:
-    seen_smiles: set[str] = set()
-    seen_inchikey: set[str] = set()
-    seen_connectivity: set[str] = set()
+    """Drop only *exact* duplicates keyed by ``(canonical_smiles, inchikey)``.
+
+    Deduplicating by the connectivity block alone would silently discard
+    distinct stereoisomers; those must be preserved (and later kept in the same
+    split by :func:`_scaffold_connectivity_group_keys`).
+    """
+
+    seen: set[tuple[str, str]] = set()
     unique: list[dict] = []
     duplicates = 0
     for record in sorted(records, key=lambda item: int(item["mol_id"])):
-        smiles = record["canonical_smiles"]
-        inchikey = record["inchikey"]
-        connectivity = record["inchikey_connectivity"]
-        if (
-            smiles in seen_smiles
-            or (inchikey and inchikey in seen_inchikey)
-            or (connectivity and connectivity in seen_connectivity)
-        ):
+        key = (record["canonical_smiles"], record["inchikey"])
+        if key in seen:
             duplicates += 1
             continue
-        seen_smiles.add(smiles)
-        if inchikey:
-            seen_inchikey.add(inchikey)
-        if connectivity:
-            seen_connectivity.add(connectivity)
+        seen.add(key)
         unique.append(record)
     return unique, duplicates
 
@@ -1122,6 +1181,7 @@ def build_offline_qm9_records(config: DatasetConfig) -> tuple[list[dict], dict]:
             atomic_numbers,
             targets,
             reference_smiles=smiles,
+            is_synthetic_targets=True,
         )
         records.append(record)
     unique, duplicates = _deduplicate_qm9(records)
@@ -1381,8 +1441,12 @@ def _write_qm9_outputs(
     _write_npz_deterministic(coords_path, coords_arrays)
     produced.append(coords_path)
 
+    scaffold_keys = _scaffold_connectivity_group_keys(records)
+    scaffold_key_by_id = {
+        id(record): scaffold_keys[index] for index, record in enumerate(records)
+    }
     scaffold_assignment, scaffold_counts = group_train_val_test(
-        records, _scaffold_group_key
+        records, lambda record: scaffold_key_by_id[id(record)]
     )
     standard_assignment, standard_counts = random_train_val_test(
         len(records),
@@ -1407,7 +1471,12 @@ def _write_qm9_outputs(
             "test": "locked_test/qm9_scaffold_test_locked.parquet",
         },
         "scaffold_field": "scaffold",
-        "leakage_fields": ["canonical_smiles", "inchikey", "scaffold"],
+        "leakage_fields": [
+            "canonical_smiles",
+            "inchikey",
+            "inchikey_connectivity",
+            "scaffold",
+        ],
     }
 
     for split_name, split_index in (("train", 0), ("val", 1), ("test", 2)):
@@ -1440,6 +1509,7 @@ def _write_qm9_outputs(
         "units": TARGET_UNITS,
         "hartree_to_ev": HARTREE_TO_EV,
         "coords_file": "processed/qm9/coords_3d.npz",
+        "is_synthetic_targets": bool(config.offline),
     }
 
 
@@ -1506,6 +1576,7 @@ def _write_c7h10o2_outputs(
         },
         "formula_expected": "C7H10O2",
         "coords_file": "processed/qm9_c7h10o2/coords_3d.npz",
+        "is_synthetic_targets": bool(config.offline),
     }
 
 
@@ -1779,6 +1850,7 @@ def run(config: DatasetConfig) -> dict:
             "seed": int(config.seed),
         },
         "constants": {"HARTREE_TO_EV": HARTREE_TO_EV},
+        "is_synthetic_targets": bool(config.offline),
         "target_groups": {
             "intensive_3d_electronic": INTENSIVE_3D_ELECTRONIC,
             "extensive_local_additive": EXTENSIVE_LOCAL_ADDITIVE,
@@ -1791,14 +1863,20 @@ def run(config: DatasetConfig) -> dict:
     }
 
     if config.overwrite_autoresearch_splits:
+        smoke_records = _maybe_smoke(qm9_records, config)
+        scaffold_keys = _scaffold_connectivity_group_keys(smoke_records)
+        scaffold_key_by_id = {
+            id(record): scaffold_keys[index]
+            for index, record in enumerate(smoke_records)
+        }
         scaffold_assignment, _counts = group_train_val_test(
-            _maybe_smoke(qm9_records, config), _scaffold_group_key
+            smoke_records, lambda record: scaffold_key_by_id[id(record)]
         )
         manifest["autoresearch_splits"] = _maybe_write_autoresearch_splits(
             config,
             config.processed_dir / "qm9",
             scaffold_assignment,
-            _maybe_smoke(qm9_records, config),
+            smoke_records,
         )
 
     for name, entry in datasets.items():

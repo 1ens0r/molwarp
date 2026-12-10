@@ -308,15 +308,23 @@ def _json_safe(value: Any) -> Any:
 
 
 def _safe_spearman(x: np.ndarray, y: np.ndarray) -> float:
-    if x.size < 3 or np.unique(x).size < 2 or np.unique(y).size < 2:
+    x_arr = np.asarray(x, dtype=float).ravel()
+    y_arr = np.asarray(y, dtype=float).ravel()
+    # Constant (or effectively constant / non-finite) inputs make scipy emit
+    # ``ConstantInputWarning`` and return NaN; guard before calling it.
+    if x_arr.size < 3 or y_arr.size < 3:
+        return float("nan")
+    if np.ptp(x_arr) == 0 or np.ptp(y_arr) == 0:
+        return float("nan")
+    if not (np.isfinite(x_arr).all() and np.isfinite(y_arr).all()):
         return float("nan")
     stats = _import_scipy_stats()
     try:
         if stats is not None:
-            value = stats.spearmanr(x, y).statistic
+            value = stats.spearmanr(x_arr, y_arr).statistic
         else:  # pragma: no cover - scipy is a project dependency
-            rx = pd.Series(x).rank().to_numpy()
-            ry = pd.Series(y).rank().to_numpy()
+            rx = pd.Series(x_arr).rank().to_numpy()
+            ry = pd.Series(y_arr).rank().to_numpy()
             value = np.corrcoef(rx, ry)[0, 1]
         return _safe_float(value)
     except Exception:  # noqa: BLE001
@@ -912,7 +920,6 @@ def _bootstrap_ci(
     draws: dict[str, list[float]] = {key: [] for key in keys}
     n = y.size
     sample_size = int(min(n, max_n)) if max_n and max_n > 0 else n
-    stats = _import_scipy_stats()
     for _ in range(int(n_bootstrap)):
         idx = rng.integers(0, n, size=sample_size)
         ys = y[idx]
@@ -922,17 +929,9 @@ def _bootstrap_ci(
         draws["partial_correlation"].append(partial)
         draws["partial_r2"].append(partial * partial if math.isfinite(partial) else float("nan"))
         draws["raw_pearson"].append(_safe_pearson(ys, xs))
-        if stats is not None:
-            try:
-                draws["raw_spearman"].append(
-                    _safe_float(stats.spearmanr(ys, xs).statistic)
-                )
-            except Exception:  # noqa: BLE001
-                draws["raw_spearman"].append(float("nan"))
-        else:  # pragma: no cover - scipy is a project dependency
-            ry = pd.Series(ys).rank().to_numpy()
-            rx = pd.Series(xs).rank().to_numpy()
-            draws["raw_spearman"].append(_safe_pearson(ry, rx))
+        # ``_safe_spearman`` guards constant draws, eliminating the scipy
+        # ``ConstantInputWarning`` that a direct ``spearmanr`` call would emit.
+        draws["raw_spearman"].append(_safe_spearman(ys, xs))
 
     intervals: dict[str, tuple[float, float]] = {}
     for key, values in draws.items():

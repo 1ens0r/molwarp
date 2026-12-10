@@ -261,6 +261,35 @@ def test_validate_predictions_df_accepts_and_rejects() -> None:
         schemas.validate_predictions_df([1, 2, 3])  # type: ignore[arg-type]
 
 
+def test_validate_predictions_df_enforces_error_consistency() -> None:
+    good = pd.DataFrame(
+        [
+            _prediction_row(
+                mol_id="m0", smiles="CCO", dataset="toy", target_name="gap",
+                tokenizer="canonical", traversal="dfs", pos_enc="rope",
+                mode="causal", seed=0, error=0.5,
+            )
+        ]
+    )
+    schemas.validate_predictions_df(good)
+
+    bad_abs = good.copy()
+    bad_abs.loc[0, "abs_error"] = 99.0
+    with pytest.raises(ValueError, match="abs_error"):
+        schemas.validate_predictions_df(bad_abs)
+
+    bad_sq = good.copy()
+    bad_sq.loc[0, "sq_error"] = 99.0
+    with pytest.raises(ValueError, match="sq_error"):
+        schemas.validate_predictions_df(bad_sq)
+
+    # LM-style rows with no finite regression target are exempt from the check.
+    lm = good.copy()
+    for column in ("y_true", "y_pred", "abs_error", "sq_error"):
+        lm.loc[0, column] = np.nan
+    schemas.validate_predictions_df(lm)
+
+
 def test_parquet_roundtrip_is_canonical(tmp_path: Path) -> None:
     row = _prediction_row(
         mol_id="m0", smiles="CCO", dataset="toy", target_name="gap",
@@ -300,6 +329,26 @@ def test_partial_correlation_removes_confound() -> None:
     # confirming residualization actually uses both regressors.
     without_x = diagnose_failures.partial_correlation_stats(confound, x)
     assert math.isfinite(without_x["partial_correlation"])
+
+
+def test_safe_spearman_guards_constant_inputs() -> None:
+    import warnings
+
+    x = np.ones(12)
+    y = np.arange(12.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert math.isnan(diagnose_failures._safe_spearman(x, y))
+        assert math.isnan(diagnose_failures._safe_spearman(y, x))
+
+    # Bootstrap draws from a constant column must not emit ConstantInputWarning.
+    rng = np.random.default_rng(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        intervals = diagnose_failures._bootstrap_ci(
+            np.full(20, 1.0), np.arange(20.0), None, n_bootstrap=5, rng=rng
+        )
+    assert math.isnan(intervals["raw_spearman"][0])
 
 
 def test_usable_controls_drops_constant_and_all_nan() -> None:

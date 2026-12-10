@@ -239,7 +239,9 @@ def _train(data_dir: Path, out_dir: Path, extra: list[str]) -> None:
         "--amp", "none",
         "--seed", "0",
         "--save-predictions",
-        "--require-real-data",
+        # The offline corpus is intentionally synthetic (is_synthetic_targets=True),
+        # so this integration gate exercises the trainer without the real-data guard.
+        "--allow-synthetic-data",
         "--data-dir", str(data_dir),
         "--output-dir", str(out_dir),
     ] + extra

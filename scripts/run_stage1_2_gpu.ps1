@@ -81,6 +81,12 @@ $Stage2Dir = Get-EnvOrDefault "STAGE2_DIR" (Join-Path $OutDir "stage2")
 $Force = Get-EnvOrDefault "FORCE" "0"
 $Offline = Get-EnvOrDefault "OFFLINE" "0"
 $SkipDataCheck = Get-EnvOrDefault "SKIP_DATA_CHECK" "0"
+# Fail closed on synthetic targets for every non-smoke arm.
+if ($Mode -eq "smoke") {
+    $RequireRealData = $false
+} else {
+    $RequireRealData = $true
+}
 if ($Mode -eq "smoke") {
     if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "2e10" }
     if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "45" }
@@ -157,23 +163,34 @@ function Get-DatasetArgs {
     return @("--data-dir", $DataDir, "--dataset-name", $Dataset)
 }
 
+function Test-DoneConfig {
+    param([string[]]$PitArgs)
+    $checkArgs = $PitArgs + @("--check-done")
+    & $PythonExe @PythonLeadArgs (Join-Path $Root "experiments\train_baselines.py") @checkArgs *> $null
+    return ($LASTEXITCODE -eq 0)
+}
+
 function Invoke-Arm {
     param([string]$RunName, [string]$Dataset, [string[]]$ExtraArgs)
     $doneFile = Join-Path $OutDir "$RunName.DONE.json"
     $predsFile = Join-Path $OutDir "preds_$RunName.parquet"
-    if ($Force -ne "1" -and (Test-Path $doneFile) -and (Test-Path $predsFile) -and ((Get-Item $predsFile).Length -gt 0)) {
-        Write-Host "[skip] $RunName (DONE + preds exist; FORCE=1 to rerun)"
-        return
-    }
     $pitArgs = @(
-        "--output-dir", $OutDir, "--run-name", $RunName, "--save-predictions", "--require-real-data",
+        "--output-dir", $OutDir, "--run-name", $RunName, "--save-predictions",
         "--device", $Device, "--preset", $Preset, "--batch-size", $BatchSize,
         "--max-seq-len", $MaxSeqLen, "--iso-flops", $IsoFlops, "--budget-sec", $BudgetSec,
         "--amp", $Amp, "--seed", $Seed
     )
+    if ($RequireRealData) { $pitArgs += "--require-real-data" }
     if ($EffectiveBatchSize) { $pitArgs += @("--effective-batch-size", $EffectiveBatchSize) }
     $pitArgs += (Get-DatasetArgs $Dataset)
     $pitArgs += $ExtraArgs
+    if ($Force -ne "1" -and (Test-Path $doneFile) -and (Test-Path $predsFile) -and ((Get-Item $predsFile).Length -gt 0)) {
+        if (Test-DoneConfig $pitArgs) {
+            Write-Host "[skip] $RunName (DONE + preds exist and config_hash matches; FORCE=1 to rerun)"
+            return
+        }
+        Write-Host "[stale] $RunName (DONE config_hash mismatch; rerunning)"
+    }
     Invoke-Py $RunName (Join-Path $Root "experiments\train_baselines.py") $pitArgs | Out-Null
 }
 
@@ -181,18 +198,22 @@ function Invoke-ArmForce {
     param([string]$RunName, [string]$Dataset, [string]$XSeed)
     $doneFile = Join-Path $OutDir "$RunName.DONE.json"
     $predsFile = Join-Path $OutDir "preds_$RunName.parquet"
-    if ($Force -ne "1" -and (Test-Path $doneFile) -and (Test-Path $predsFile) -and ((Get-Item $predsFile).Length -gt 0)) {
-        Write-Host "[skip] $RunName (DONE + preds exist)"
-        return
-    }
     $pitArgs = @(
-        "--output-dir", $OutDir, "--run-name", $RunName, "--save-predictions", "--require-real-data",
+        "--output-dir", $OutDir, "--run-name", $RunName, "--save-predictions",
         "--device", $Device, "--preset", $Preset, "--batch-size", $BatchSize,
         "--max-seq-len", $MaxSeqLen, "--budget-sec", $BudgetSec, "--amp", "none", "--seed", $XSeed,
         "--task", "classical_xgb", "--tokenizer", "canonical_smiles", "--pos-encoding", "rope",
         "--arch", "causal", "--targets", "gap,mu,r2,u0"
     )
+    if ($RequireRealData) { $pitArgs += "--require-real-data" }
     $pitArgs += (Get-DatasetArgs $Dataset)
+    if ($Force -ne "1" -and (Test-Path $doneFile) -and (Test-Path $predsFile) -and ((Get-Item $predsFile).Length -gt 0)) {
+        if (Test-DoneConfig $pitArgs) {
+            Write-Host "[skip] $RunName (DONE + preds exist and config_hash matches)"
+            return
+        }
+        Write-Host "[stale] $RunName (DONE config_hash mismatch; rerunning)"
+    }
     Invoke-Py $RunName (Join-Path $Root "experiments\train_baselines.py") $pitArgs | Out-Null
 }
 
