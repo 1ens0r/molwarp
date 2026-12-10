@@ -45,7 +45,10 @@ DEFAULT_INPUT_PARQUET = (
     REPO_ROOT / "experiments" / "results" / "stage2" / "stage3_autoresearch_input.parquet"
 )
 LOCAL_CACHE = REPO_ROOT / "autoresearch" / "artifacts" / "stage3_graph_cache.pkl"
-SHARED_CACHE = Path("/home/raghav/molwarp/autoresearch/artifacts/stage3_graph_cache.pkl")
+_SHARED_STAGE3_CACHE_ENV = os.environ.get("MOLWARP_SHARED_STAGE3_CACHE")
+SHARED_CACHE = (
+    Path(_SHARED_STAGE3_CACHE_ENV) if _SHARED_STAGE3_CACHE_ENV else None
+)
 DEFAULT_BASELINE = REPO_ROOT / "autoresearch" / "artifacts" / "stage3_metric_baseline.json"
 
 DATASET_C7 = "qm9_c7h10o2"
@@ -79,9 +82,46 @@ FORBIDDEN_IMPORT_ROOTS = frozenset(
         "pyarrow",
         "urllib",
         "requests",
+        "importlib",
+        "builtins",
+        "os",
+        "sys",
+        "subprocess",
+        "shutil",
+        "glob",
+        "pathlib",
+        "io",
+        "ctypes",
+        "socket",
+        "http",
+        "inspect",
+        "marshal",
+        "shelve",
+        "sqlite3",
+        "h5py",
+        "json",
+        "csv",
     }
 )
-FORBIDDEN_CALL_NAMES = frozenset({"open", "eval", "exec", "__import__"})
+FORBIDDEN_CALL_NAMES = frozenset(
+    {
+        "open",
+        "eval",
+        "exec",
+        "__import__",
+        "getattr",
+        "setattr",
+        "delattr",
+        "compile",
+        "globals",
+        "locals",
+        "vars",
+        "breakpoint",
+        "input",
+        "memoryview",
+    }
+)
+FORBIDDEN_NAMES = frozenset({"__builtins__", "__import__"})
 FORBIDDEN_CALL_SUFFIXES = (
     "Path",
     "np.load",
@@ -182,6 +222,9 @@ def ast_lint_candidate(source: str) -> list[str]:
                 errors.append(f"forbidden call: {dotted}(...)")
             elif any(dotted == suffix or dotted.endswith("." + suffix) for suffix in FORBIDDEN_CALL_SUFFIXES):
                 errors.append(f"forbidden call: {dotted}(...)")
+        elif isinstance(node, ast.Name):
+            if node.id in FORBIDDEN_NAMES:
+                errors.append(f"forbidden name: {node.id}")
     return errors
 
 
@@ -466,6 +509,7 @@ def build_cache(
             "n_molecules": len(scaffolds),
             "n_entries": len(entries),
             "n_confs": int(n_confs),
+            "conformer_n_confs": int(n_confs),
             "seed": int(seed),
             "input_parquet": str(input_parquet),
         },
@@ -514,7 +558,7 @@ def load_or_build_cache(
         candidates.append(Path(cache_path))
     else:
         candidates.append(LOCAL_CACHE)
-        if is_default_input:
+        if is_default_input and SHARED_CACHE is not None:
             candidates.append(SHARED_CACHE)
 
     if not rebuild:
@@ -1127,6 +1171,22 @@ def _append_tsv(path: Path, row: dict[str, Any]) -> None:
         )
 
 
+def _legacy_comparison(
+    table: dict[str, dict[str, float]], val_metric: float
+) -> tuple[bool, bool, float, float]:
+    """Return ``(beats_all, beats_composite, delta_composite, composite_value)``."""
+    legacy_names = list(LEGACY_METRICS) + [LEGACY_COMPOSITE]
+    legacy_values = {name: table[name]["val_metric"] for name in legacy_names if name in table}
+    best_legacy = max(legacy_values.values()) if legacy_values else float("-inf")
+    beats_all = bool(legacy_values) and val_metric > best_legacy
+    composite_value = legacy_values.get(LEGACY_COMPOSITE, float("nan"))
+    beats_composite = bool(math.isfinite(composite_value) and val_metric > composite_value)
+    delta_composite = (
+        val_metric - composite_value if math.isfinite(composite_value) else float("nan")
+    )
+    return beats_all, beats_composite, delta_composite, composite_value
+
+
 def _emit_main(
     *,
     metric_name: str,
@@ -1149,14 +1209,12 @@ def _emit_main(
         delta_pct = float("nan")
 
     legacy_names = list(LEGACY_METRICS) + [LEGACY_COMPOSITE]
-    legacy_values = {name: table[name]["val_metric"] for name in legacy_names if name in table}
-    best_legacy = max(legacy_values.values()) if legacy_values else float("-inf")
-    beats_all = bool(legacy_values) and val_metric > best_legacy
-    composite_value = legacy_values.get(LEGACY_COMPOSITE, float("nan"))
-    beats_composite = bool(math.isfinite(composite_value) and val_metric > composite_value)
-    delta_composite = (
-        val_metric - composite_value if math.isfinite(composite_value) else float("nan")
-    )
+    (
+        beats_all,
+        beats_composite,
+        delta_composite,
+        composite_value,
+    ) = _legacy_comparison(table, val_metric)
 
     print(f"metric_name: {metric_name}")
     print(f"family: {family}")
@@ -1243,6 +1301,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--build-cache", action="store_true")
     parser.add_argument("--rebuild-cache", action="store_true")
     parser.add_argument("--init-baseline", action="store_true")
+    parser.add_argument(
+        "--require-beats-all",
+        action="store_true",
+        help="Fail closed unless the candidate beats every legacy metric.",
+    )
     parser.add_argument("--results-tsv", type=Path, default=None)
     parser.add_argument("--json-out", type=Path, default=None)
     parser.add_argument("--n-bootstrap", type=int, default=200)
@@ -1319,6 +1382,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if name in frame.columns:
                 table[name] = _core_scores(contexts, name)
         table["candidate"] = candidate_scores
+        val_metric = candidate_scores["val_metric"]
+        (
+            beats_all_legacy,
+            beats_legacy_composite,
+            delta_vs_legacy_composite,
+            legacy_composite_val_metric,
+        ) = _legacy_comparison(table, val_metric)
 
         breakdown: dict[str, dict[str, float]] = {}
         for target in TARGET_NAMES:
@@ -1340,7 +1410,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         invariants_pass = (
             len(ast_errors) == 0 and len(param_errors) == 0 and axiom_ok
         )
-        val_metric = candidate_scores["val_metric"]
+        if args.require_beats_all and not beats_all_legacy:
+            sys.stderr.write(
+                "[eval_stage3_metric] FAIL-CLOSED: --require-beats-all requested "
+                "but candidate does not beat every legacy metric.\n"
+            )
+            invariants_pass = False
 
         if args.init_baseline:
             _write_baseline(
@@ -1384,6 +1459,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "val_metric": val_metric,
                 "baseline_metric": baseline_metric,
                 "invariants_pass": invariants_pass,
+                "beats_all_legacy": beats_all_legacy,
+                "beats_legacy_composite": beats_legacy_composite,
+                "legacy_composite_val_metric": legacy_composite_val_metric,
+                "delta_vs_legacy_composite": delta_vs_legacy_composite,
+                "require_beats_all": bool(args.require_beats_all),
                 "ms_per_mol": ms_per_mol,
                 "runtime_sec": runtime_sec,
                 "ast_errors": ast_errors,
@@ -1423,6 +1503,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"flops_or_ms_per_mol: {float('inf'):.6f}")
         print(f"param_count: 0")
         print("beats_legacy_composite: false")
+        print("beats_all_legacy: false")
         print(f"runtime_sec: {runtime_sec:.4f}")
         sys.stderr.write(f"[eval_stage3_metric] ERROR: {exc}\n")
         return 1
