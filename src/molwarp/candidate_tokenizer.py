@@ -87,7 +87,7 @@ C(=C C=C(/ C)C)/ C)O)
 """
 _PAIR_FRAGMENTS: Tuple[str, ...] = tuple(_PAIR_FRAGMENT_STR.split())
 # Selected prefix size (tuned per iteration; full list is 260 fragments).
-_N_PAIR_FRAGMENTS = 180
+_N_PAIR_FRAGMENTS = 230
 
 
 def _atom_count(token: str) -> int:
