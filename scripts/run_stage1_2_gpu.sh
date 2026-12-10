@@ -82,7 +82,9 @@ if [[ "$MODE" == "smoke" ]]; then
   N_BOOTSTRAP="${N_BOOTSTRAP:-200}"
 else
   ISO_FLOPS="${ISO_FLOPS:-5e13}"
-  BUDGET_SEC="${BUDGET_SEC:-360}"
+  # 3600s default so wall-clock never silently pre-empts the iso-FLOPs budget;
+  # arms that still stop early now fail loudly unless --allow-incomplete-flops.
+  BUDGET_SEC="${BUDGET_SEC:-3600}"
   N_BOOTSTRAP="${N_BOOTSTRAP:-1000}"
 fi
 LOG_DIR="$OUT_DIR/logs"
@@ -157,6 +159,9 @@ run_arm() { # run_arm <run_name> <dataset> [train_baselines args...]
               --amp "$AMP" --seed "$SEED")
   if [[ "$REQUIRE_REAL_DATA" == "1" ]]; then args+=(--require-real-data); fi
   if [[ -n "$EFFECTIVE_BATCH_SIZE" ]]; then args+=(--effective-batch-size "$EFFECTIVE_BATCH_SIZE"); fi
+  # The fast smoke mode is a deliberate, time-boxed debugging run: allow it to
+  # stop before the matched iso-FLOPs budget without failing the whole suite.
+  if [[ "$MODE" == "smoke" ]]; then args+=(--allow-incomplete-flops); fi
   # shellcheck disable=SC2046
   args+=($(dataset_args "$dataset"))
   if [[ "$FORCE" != "1" && -f "$done_file" && -s "$preds_file" ]]; then
