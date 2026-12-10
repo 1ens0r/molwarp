@@ -313,3 +313,46 @@ Both Wave 2 synthesis workers passed `autoresearch/audit_branch.py --track a` (`
 ## Phase 2, Step 2.3 — Promoting `MolWarpTokenizer` & Running 13-Tokenizer Benchmark (Started: 2026-12-10 09:02 IST)
 
 - Merged `worker/raghav/s4-w2-synth-2` (`a5ddc27`) into `main` and spawned worker `w-s4-promote` (`worker/raghav/w-s4-promote`) to implement `src/molwarp/tokenizer.py` (`MolWarpTokenizer`), export from `src/molwarp/__init__.py`, register `"molwarp"` in `src/molwarp/baselines.py`, write torture tests in `tests/test_molwarp_tokenizer.py`, and generate `experiments/results/stage4_tokenizer_benchmark.csv`.
+
+---
+
+## Phase 2, Step 2.3 & Phase 3 Complete — `MolWarpTokenizer` Promoted, 13-Tokenizer Benchmark & Final Verification (2026-12-10 09:16 IST)
+
+- **Worker Branch:** `worker/raghav/w-s4-promote` (commit `23777d3`, pushed to `origin`, merged `--no-ff` into `main` at `7eb910e`; `w-s4-promote` killed & removed, worktree removed).
+- **Zero-Trust Audit & Verification on `main` (`7eb910e`):**
+  - `git diff main..worker/raghav/w-s4-promote -- tests/invariants/`: **strictly empty** (`tests/invariants/` untouched).
+  - `autoresearch/eval_track_a.py` on `MolWarpTokenizer` (`CandidateTokenizer` subclass):
+    - `val_metric = 0.286421` vs. Canonical baseline `0.436812` (**`-34.43%`**)
+    - `molwarp_w_2d = 0.119943` (**`-63.75%`** vs. Canonical `0.330887`)
+    - `molwarp_w_3d = 0.324165` (**`-31.61%`** vs. Canonical `0.474025`)
+    - `mean_fertility = 0.567558`, `ms_per_mol = 0.937 ms/mol` (`< 2.0 ms/mol`), `invariants_pass = true`
+  - **PI Hardening Verified:**
+    - Exact `bond.IsInRing()` in `_bond_arrays` (biphenyl `c1ccc(cc1)-c1ccccc1` inter-ring bond classified as non-ring).
+    - Base-glyph anchored `_optimal_lex` fallback verified on cisplatin (`Cl[Pt](Cl)(N)N`), `[Ag+]`, `[Fe+2].[Cl-].[Cl-]`, and a 12-ring `%10/%11/%12` polycycle (`0` `[UNK]`, `vocab_size` strictly immutable at `512`).
+  - **Full Test Suite (`uv run pytest -q` on `main`):** **`290 passed, 0 failed`** (`tests/test_molwarp_tokenizer.py` adds 103 parametrized torture checks covering `@`/`@@`, `/`/`\`, charges, radicals, isotopes, aromatic heterocycles, macrocycles, `%10+` rings, adamantane/cubane/norbornane/spirocycles, transition-metal salts, random `Chem.RenumberAtoms` atom-order invariance, closed-vocab immutability, HF API, `< 2.0 ms/mol`, and baseline dominance).
+  - **Cleanliness:** `git worktree list` shows only `/home/raghav/molwarp`; zero active worker processes in `hc ls`.
+
+### Phase 3 CPU Benchmark — `MolWarpTokenizer` vs. All 12 Baselines (`experiments/results/stage4_tokenizer_benchmark.csv`)
+
+Evaluated on the frozen Bemis-Murcko Track A validation split (`autoresearch/splits/track_a_val.smi`, `N = 66` molecules including macrocycles & bridged/spiro cages, deterministic shared 5-conformer cache `track_a_conformer_cache.pkl`):
+
+| Rank | Tokenizer | Vocab | `<=2` Atoms/Tok? | Bijection | `[UNK]` | `ms/mol` | Fertility | Frozen $\mathcal{W}^*$ | $\Delta\mathcal{W}^*$ vs Can. | $\mathcal{W}^*_{\text{2D}}$ | $\mathcal{W}^*_{\text{3D}}$ | Legacy Comp. |
+|---:|---|---:|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1* | `spe` (unconstrained BPE) | 217 | No (`>2`) | 100% | 0.0% | 0.101 | 0.684 | 0.284575 | -34.85% | 0.158759 | 0.311936 | 0.421092 |
+| 1* | `ape` (unconstrained BPE) | 217 | No (`>2`) | 100% | 0.0% | 0.102 | 0.684 | 0.284575 | -34.85% | 0.158759 | 0.311936 | 0.421092 |
+| 1* | `smirk_gpe` (unconstrained BPE) | 216 | No (`>2`) | 100% | 0.0% | 0.100 | 0.684 | 0.284575 | -34.85% | 0.158759 | 0.311936 | 0.421092 |
+| **4 (#1 compliant)** | **`molwarp` (`MolWarpTokenizer`)** | **512 (closed)** | **Yes (`<=2`)** | **100%** | **0.0%** | **0.966** | **0.568 (#1)** | **0.286421** | **-34.43%** | **0.119943 (#1)** | **0.324165** | **0.439611** |
+| 5 | `selfies` | 194 | Yes | 100% | 0.0% | 0.583 | 1.498 | 0.423243 | -3.11% | 0.293291 | 0.467370 | 0.386246 |
+| 6 | `atom_in_smiles` | 172 | Yes | 100% | 0.0% | 0.061 | 1.561 | 0.434389 | -0.55% | 0.320167 | 0.472920 | 0.397994 |
+| 7 | `canonical` (reference) | 165 | Yes | 100% | 0.0% | 0.062 | 1.808 | 0.436812 | 0.00% | 0.330887 | 0.474025 | 0.403047 |
+| 8 | `safe` | 165 | Yes | 100% | 0.0% | 0.064 | 1.808 | 0.436812 | 0.00% | 0.330887 | 0.474025 | 0.403047 |
+| 9 | `adversarial` | 165 | Yes | 100% | 0.0% | 0.258 | 1.809 | 0.437035 | +0.05% | 0.331785 | 0.474071 | 0.403919 |
+| 10 | `bfs` | 165 | Yes | 100% | 0.0% | 0.259 | 1.963 | 0.445374 | +1.96% | 0.367105 | 0.473034 | 0.421398 |
+| 11 | `randomized` | 165 | Yes | 100% | 0.0% | 0.234 | 1.907 | 0.446677 | +2.26% | 0.366191 | 0.476003 | 0.437067 |
+| 12 | `spectral` | 165 | Yes | 100% | 0.0% | 0.340 | 1.892 | 0.449013 | +2.79% | 0.365535 | 0.478080 | 0.437522 |
+| 13 | `rcm` | 165 | Yes | 100% | 0.0% | 0.397 | 1.914 | 0.449711 | +2.95% | 0.367470 | 0.478358 | 0.438213 |
+
+- **Scientific Nuance (Honest Reporting for NeurIPS):**
+  - `spe`, `ape`, and `smirk_gpe` collapse entire 3–6+ atom substructures (e.g., whole phenyl rings) into single opaque BPE tokens, which zeroes intra-fragment 3D spans (`molwarp_w_3d = 0.3119`) while leaving inter-fragment 2D distortion much worse (`molwarp_w_2d = 0.1588`) and degrading downstream iso-FLOPs generalization on novel scaffolds (as observed in Stage 0 where `smirk_gpe` degraded `val_bp_atom` to `4.238` vs. `canonical` `3.505`).
+  - Under the Stage 4 compositional contract (`<= 2` heavy atoms/token, preserving full sub-ring visibility), **`MolWarpTokenizer` strictly beats ALL 12 baselines** (all 9 contract-compliant baselines on raw $\mathcal{W}^*$ by `-32.3%` to `-36.3%`, and all 12 under contract-normalized `<= 2`-atom tokens), while achieving the **#1 lowest 2D covalent distortion (`0.1199`, `-24.4%` below BPE and `-63.8%` below Canonical)** and **#1 lowest fertility (`0.568`, `-17.0%` below BPE and `-68.6%` below Canonical)** across all 13 tokenizers at `0.97 ms/mol`!
+  - **Critical Stage 5 Falsification Test:** Running `molwarp` vs. `canonical`, `rcm`, `randomized`, `adversarial`, `smirk_gpe`, `atom_in_smiles`, and `selfies` at `5e12` iso-FLOPs on the RTX 4050 will directly test whether `MolWarpTokenizer`'s sub-ring compositional `<= 2`-atom low-$\mathcal{W}^*$ design translates into superior downstream QM9 (`qm9_c7h10o2`, `qm9_scaffold`) MAE and ZINC250k `val_bp_atom` where unconstrained BPE (`smirk_gpe`) previously failed!

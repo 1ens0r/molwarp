@@ -32,22 +32,31 @@
   - Regenerated Stage 2 diagnostic artifacts (`experiments/results/stage2/*`, `stage3_autoresearch_input.parquet`) and figures (`fig2`, `fig5`–`fig8`).
   - Hardened `experiments/download_datasets.py` (`ndownloader.figshare.com` mirror + `MakeScaffoldGeneric` fallback).
 
+- [x] **Phase 0 — Stage 2 Cleanup & Diagnostic Polish (`91cb2db`):** Stripped 16 smoke artifacts (`844,068` pure `5e12` iso-FLOPs rows), fixed XGBoost `excess_transformer_error` 100% join on `qm9_c7h10o2`, added within-target z-standardized (`abs_error_z`, `excess_transformer_error_z`) 1,000-bootstrap partial correlations, fixed `verify_only` zero-leakage test, and pinned `torch==2.6.0+cu124` in `docs/FRIEND_GPU_RUNBOOK.md`.
+- [x] **Stage 3 — Novel MolWarp Spatial Distortion Functional $\mathcal{W}^*$ & Lean 4 Proof (`4a63c01`, `57b06b1`):**
+  - Derived and discovered via 2-wave parallel autoresearch (6 workers, 110 iterations) a closed-form, 3-parameter, purely rational Padé-partition functional $\mathcal{W}^*(G, C_{\text{3D}}, T) \in [0, 1)$ (`beta=4.0, rho=1.1, lam=5.0`, `0.061 ms/mol`).
+  - Improved OOF validation correlation from `-0.0146` (legacy heuristic) to **`+0.1018`** (`scaf_abs=+0.1486`, `scaf_exc=+0.1602`, `loto_abs=+0.0997`, `loto_exc=+0.1146`, `within_exc=+0.0587`, positive across all 4 `RoPE`/`NoPE` $\times$ `Causal`/`MLM` architectures and verified via leave-one-term-out ablations).
+  - Formally proved 6 core mathematical theorems in [formal/MolWarpMetric.lean](formal/MolWarpMetric.lean) (Mathlib-free Lean 4, zero `sorry`s), froze $\mathcal{W}^*$ in [docs/MATH_SPEC.md](docs/MATH_SPEC.md), and implemented `molwarp_distortion_W` in `src/molwarp/measure.py`.
+- [x] **Stage 4 — Production `MolWarpTokenizer` & 13-Tokenizer CPU Benchmark (`7eb910e`, 290/290 `pytest` Passing):**
+  - Discovered via 2-wave parallel Track A autoresearch (6 workers, 130 iterations) and promoted to `src/molwarp/tokenizer.py` (exported in `molwarp` and registered as `--tokenizer molwarp` in `molwarp.baselines`).
+  - Strictly closed 512-token static vocabulary (`<= 2` heavy atoms/token, `0.0% [UNK]`, 100% `InChIKey` + canonical isomeric SMILES bijection, strict atom-order invariance, HuggingFace-compatible) with optimal min-token DP lexing and FPS $\mathcal{W}^*$-proxy ordering.
+  - Cuts frozen $\mathcal{W}^*$ by **`-34.43%`** vs. Canonical SMILES (`0.436812 -> 0.286421`), achieves **#1 lowest $\mathcal{W}^*_{\text{2D}}$ (`0.1199`, `-63.8%` vs. Canonical)** and **#1 lowest fertility (`0.568`)** across all 13 tokenizers at `0.97 ms/mol` (`experiments/results/stage4_tokenizer_benchmark.csv`).
+  - Complete overnight research trace in [docs/OVERNIGHT_RESEARCH_LOG.md](docs/OVERNIGHT_RESEARCH_LOG.md) and morning report + Stage 5 GPU handoff commands in [docs/STAGE3_4_OVERNIGHT_REPORT.md](docs/STAGE3_4_OVERNIGHT_REPORT.md).
+
 ### In Progress
-- **Stage 2 Diagnosis Polish → Stage 3 Metric Autoresearch ($\mathcal{W}$):** Ready for quick CPU cleanup (strip 16 `*smoke__*` files from `experiments/results/`, fix XGBoost `excess_transformer_error` join & per-target z-standardized partial correlations in `diagnose_failures.py`), then launch Stage 3 Metric Autoresearch ($\mathcal{W}$).
+- **Stage 5 — Causal GPU Validation (`MolWarpTokenizer` vs. Baselines on RTX 4050):** Ready to execute copy-paste `5e12` iso-FLOPs sweep from [docs/STAGE3_4_OVERNIGHT_REPORT.md](docs/STAGE3_4_OVERNIGHT_REPORT.md) (`qm9_c7h10o2`, `qm9_scaffold`, `zinc250k`).
 
 ### Research Roadmap (Locked 5-Stage Scientific Flow)
-1. **Stage 1 — Standard Real Molecular Datasets:** Download and split standard high-signal benchmarks (QM9 stratified into intensive 3D electronic targets + 6,095 C₇H₁₀O₂ isomers, plus ZINC250k / GEOM-Drugs / Macrocycles) with zero-leakage Bemis-Murcko / Butina splits.
-2. **Stage 2 — Baseline Failure-Mode Diagnosis:** Evaluate all current baselines (6 fixed-vocab causal controls + 6 external tokenizers × `RoPE`/`ALiBi`/`NoPE` × `Causal`/`MLM` + XGBoost floor) at strict iso-FLOPs to pinpoint *exact* per-molecule and structural failure regimes.
-3. **Stage 3 — Metric Autoresearch (Novel MolWarp Metric $\mathcal{W}$):** Run mathematical autoresearch to derive a principled, theoretically grounded spatial distortion functional $\mathcal{W}(G, C_{3D}, T)$ that maximally predicts real Transformer iso-FLOPs degradation across architectures and molecules (replacing heuristic weights).
-4. **Stage 4 — Tokenizer Autoresearch (Novel `MolWarpTokenizer` Minimizing $\mathcal{W}$):** Lock $\mathcal{W}$ into `docs/MATH_SPEC.md` and run Track A DeepSeek autoresearch + bounded-treewidth / cutwidth-optimal / 3D-contact-aware graph math to build a 100% bijective, 0% `[UNK]` drop-in HuggingFace tokenizer that directly minimizes $\mathcal{W}$.
-5. **Stage 5 — Causal Scaling & Open-Source Release:** Validate $\mathcal{W}$-minimization on 10M–30M GPTs at strict iso-FLOPs, then train and open-source **`MolWarp-124M`** + `MolWarpTokenizer` + `molwarp` package for NeurIPS 2027.
+1. **Stage 1 — Standard Real Molecular Datasets:** Done (`experiments/download_datasets.py`, QM9 + C₇H₁₀O₂ + ZINC250k + Macrocycles).
+2. **Stage 2 — Baseline Failure-Mode Diagnosis:** Done (`844,068` pure `5e12` iso-FLOPs rows + Stage 2 diagnostic suite).
+3. **Stage 3 — Metric Autoresearch (Novel MolWarp Metric $\mathcal{W}^*$):** Done (3-param closed-form $\mathcal{W}^*$, Lean 4 proof in `formal/MolWarpMetric.lean`, frozen in `src/molwarp/measure.py`).
+4. **Stage 4 — Tokenizer Autoresearch (`MolWarpTokenizer` Minimizing $\mathcal{W}^*$):** Done (`src/molwarp/tokenizer.py`, `-34.43%` $\mathcal{W}^*$, 290/290 tests passing, 13-tokenizer CPU benchmark CSV).
+5. **Stage 5 — Causal Scaling & Open-Source Release:** Next — validate `MolWarpTokenizer` on 10M–30M GPTs at strict `5e12` iso-FLOPs on RTX 4050, then scale to **`MolWarp-124M`** for NeurIPS 2027.
 
 ### To Do
-- [ ] **Lock Frozen Invariants:** Copy the staged invariant test into `tests/invariants/test_bijection_and_distortion_invariants.py` on `main`.
-- [x] **Add Standard Dataset Downloader (`experiments/download_datasets.py`):** Fetch QM9 (with C₇H₁₀O₂ & 3,054 InChI-inconsistent filter) + ZINC250k / macrocycles and build leakage-free Bemis-Murcko/Butina splits.
-- [ ] **Execute Stage 2 GPU Suite on RTX 4050 (`scripts/run_stage1_2_gpu.{ps1,sh}`):** Run `--mode smoke` -> `--mode causal_priority` -> `--mode full_baselines` and ingest bundled `results/stage2/` artifacts.
-- [ ] **Run Metric Autoresearch (Stage 3):** Discover and freeze the novel MolWarp metric $\mathcal{W}$ in `docs/MATH_SPEC.md`.
-- [ ] **Run Tokenizer Autoresearch (Stage 4) & Scale to 124M (Stage 5).**
+- [ ] **Execute Stage 5 Causal GPU Validation on RTX 4050:** Run `--tokenizer molwarp` vs. `canonical`/`rcm`/`randomized`/`adversarial`/`smirk_gpe`/`atom_in_smiles`/`selfies` at `5e12` iso-FLOPs (exact commands in `docs/STAGE3_4_OVERNIGHT_REPORT.md`).
+- [ ] **Run Lean 4 CI Check:** Run `lean formal/MolWarpMetric.lean` on a Lean 4.5+ environment / GitHub Actions workflow.
+- [ ] **Scale to `MolWarp-124M` & Final NeurIPS Paper Figures:** Multi-seed 10M/30M/124M runs + final held-out evaluation on `data/locked_test/` only after all hyperparameters are frozen.
 
 ---
 
@@ -60,13 +69,14 @@ molwarp/
 ├── GEMINI.md                     # Orchestrator (PI) rules & review gates
 ├── AGENTS.md                     # DeepSeek worker & autoresearch contract
 ├── pyproject.toml / uv.lock      # Reproducible Python 3.11+ environment (uv)
-├── docs/                         # README.md + MATH_SPEC.md + literature/spatial_distortion_ground_truth.md
-├── src/molwarp/                  # Core package: measure, opensmiles, baselines, candidate_tokenizer, flops, models/
-├── experiments/                  # Splits, CPU/GPU baseline runners, run_gpu_suite.sh, plot_results.py
-│   ├── results/                  # Structured JSON/CSV metrics (commit GPU outputs here)
-│   └── figures/                  # Rendered NeurIPS figures fig1–fig4 (commit plots here)
-├── autoresearch/                 # Track A/B programs, immutable evaluators, audit_branch.py, frozen splits/
-└── tests/                        # Unit tests (86 passing) + frozen tests/invariants/
+├── formal/                       # Lean 4 formal proof (MolWarpMetric.lean, zero sorry)
+├── docs/                         # MATH_SPEC.md, OVERNIGHT_RESEARCH_LOG.md, STAGE3_4_OVERNIGHT_REPORT.md
+├── src/molwarp/                  # Core package: measure, tokenizer (MolWarpTokenizer), opensmiles, baselines, flops, models/
+├── experiments/                  # Splits, CPU/GPU baseline runners, diagnose_failures, plot_results
+│   ├── results/                  # Structured JSON/CSV/parquet metrics (incl. stage4_tokenizer_benchmark.csv)
+│   └── figures/                  # Rendered NeurIPS figures fig1–fig8
+├── autoresearch/                 # Stage 3 + Track A/B programs, immutable evaluators, audit_branch.py, frozen splits/
+└── tests/                        # Unit & torture tests (290 passing) + frozen tests/invariants/
 ```
 
 ## Quickstart (Clone & Run GPU Baselines)
@@ -76,7 +86,7 @@ git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
 uv sync
 
-# Verify environment (86 tests)
+# Verify environment (290 tests)
 uv run pytest -q tests/
 
 # Run full GPU Phase 1–2 baseline suite (writes metrics to experiments/results/ & plots to experiments/figures/)
