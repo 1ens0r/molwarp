@@ -42,6 +42,7 @@
   - Strictly closed 512-token static vocabulary (`<= 2` heavy atoms/token, `0.0% [UNK]`, 100% `InChIKey` + canonical isomeric SMILES bijection, strict atom-order invariance, HuggingFace-compatible) with optimal min-token DP lexing and FPS $\mathcal{W}^*$-proxy ordering.
   - Cuts frozen $\mathcal{W}^*$ by **`-34.43%`** vs. Canonical SMILES (`0.436812 -> 0.286421`), achieves **#1 lowest $\mathcal{W}^*_{\text{2D}}$ (`0.1199`, `-63.8%` vs. Canonical)** and **#1 lowest fertility (`0.568`)** across all 13 tokenizers at `0.97 ms/mol` (`experiments/results/stage4_tokenizer_benchmark.csv`).
   - Complete overnight research trace in [docs/OVERNIGHT_RESEARCH_LOG.md](docs/OVERNIGHT_RESEARCH_LOG.md) and morning report + Stage 5 GPU handoff commands in [docs/STAGE3_4_OVERNIGHT_REPORT.md](docs/STAGE3_4_OVERNIGHT_REPORT.md).
+- [x] **PR #4 Merged — Independent Engineering-History Audit (`ee4a8b6`):** Merged `docs/commit_history_review.md` (26-commit verified audit of `1b4bb4f..264bb1a` with snapshot banner & `886e469` reconciliation) and linked it from `docs/README.md` after parallel DeepSeek verification and full test suite pass.
 
 ### In Progress
 - **Stage 5 — Causal GPU Validation (`MolWarpTokenizer` vs. Current SOTA on RTX 4050):** Ready to run — copy-paste Windows PowerShell & Linux/WSL2 handoff guide in [docs/FRIEND_STAGE5_HANDOFF.md](docs/FRIEND_STAGE5_HANDOFF.md) (`5e12` iso-FLOPs head-to-head across `qm9_c7h10o2`, `qm9_scaffold`, and `zinc250k`).
