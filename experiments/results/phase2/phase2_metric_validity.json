@@ -1,0 +1,241 @@
+{
+  "archive_dir": "experiments/results_archive_prefix",
+  "generated_at": "2026-12-10T22:32:58+0530",
+  "mae_analysis": {
+    "W_partial_fertility_seqlen": {
+      "kendall": 0.037267799624996496,
+      "n": 16.0,
+      "partial_kendall": -0.2795084971874737,
+      "partial_kendall_ci_high": 0.19568224686854352,
+      "partial_kendall_ci_low": -0.6282820966381879,
+      "partial_spearman": -0.4318617121815323,
+      "partial_spearman_ci_high": 0.1802818758210817,
+      "partial_spearman_ci_low": -0.8065100093987836,
+      "pearson": -0.16992475043949554,
+      "spearman": 0.06063390625908324
+    },
+    "baseline_monotonicity": {
+      "baseline_names": [
+        "smirk_gpe",
+        "spe",
+        "ape",
+        "molwarp"
+      ],
+      "baseline_rows": [],
+      "breaches_monotonicity": false,
+      "mean_baseline_residual": NaN,
+      "n_baselines": 0,
+      "n_others": 16,
+      "overall_spearman_W_vs_target": 0.06063390625908324
+    },
+    "correlations": {
+      "fertility": {
+        "kendall": 0.2608745973749755,
+        "n": 16.0,
+        "partial_kendall": -0.028068044571191993,
+        "partial_kendall_ci_high": 0.1666913118471185,
+        "partial_kendall_ci_low": -0.18887533129735667,
+        "partial_spearman": -6.938893903907228e-17,
+        "partial_spearman_ci_high": 1.8887669206435463e-15,
+        "partial_spearman_ci_low": -2.30440666548759e-15,
+        "pearson": 0.2783846391163111,
+        "spearman": 0.3759302188063161
+      },
+      "molwarp_distortion_W": {
+        "kendall": 0.037267799624996496,
+        "n": 16.0,
+        "partial_kendall": -0.018633899812498248,
+        "partial_kendall_ci_high": 0.2029044583401517,
+        "partial_kendall_ci_low": -0.1857064530148623,
+        "partial_spearman": 4.718447854656915e-16,
+        "partial_spearman_ci_high": 1.943237237789219e-15,
+        "partial_spearman_ci_low": -1.3069406668009243e-15,
+        "pearson": -0.16992475043949554,
+        "spearman": 0.06063390625908324
+      },
+      "norm_bandwidth": {
+        "kendall": 0.4099457958749615,
+        "n": 16.0,
+        "partial_kendall": 0.1118033988749895,
+        "partial_kendall_ci_high": 0.6137511306547837,
+        "partial_kendall_ci_low": -0.3037618044037208,
+        "partial_spearman": 0.22557184744398828,
+        "partial_spearman_ci_high": 0.7448924016874412,
+        "partial_spearman_ci_low": -0.3552616667075996,
+        "pearson": 0.4588230153293319,
+        "spearman": 0.5457051563317492
+      },
+      "norm_edge_span": {
+        "kendall": 0.37267799624996495,
+        "n": 16.0,
+        "partial_kendall": -0.05590169943749475,
+        "partial_kendall_ci_high": 0.49867198945638286,
+        "partial_kendall_ci_low": -0.45565114514288413,
+        "partial_spearman": 0.028859998813132476,
+        "partial_spearman_ci_high": 0.6716884358439674,
+        "partial_spearman_ci_low": -0.5697515898844571,
+        "pearson": 0.43437330087115444,
+        "spearman": 0.5335783750799326
+      },
+      "seq_len": {
+        "kendall": 0.2608745973749755,
+        "n": 16.0,
+        "partial_kendall": -0.028068044571191993,
+        "partial_kendall_ci_high": 0.1666913118471185,
+        "partial_kendall_ci_low": -0.18887533129735667,
+        "partial_spearman": -6.938893903907228e-17,
+        "partial_spearman_ci_high": 1.8887669206435463e-15,
+        "partial_spearman_ci_low": -2.30440666548759e-15,
+        "pearson": 0.2773105377073112,
+        "spearman": 0.3759302188063161
+      }
+    },
+    "label": "Stage 2 tokenizer x ordering table",
+    "loto": {
+      "base": {
+        "n": 16.0,
+        "n_groups": 4.0,
+        "r2": -0.6973055025074011,
+        "spearman": 0.4001837813099494
+      },
+      "base_plus_W": {
+        "n": 16.0,
+        "n_groups": 4.0,
+        "r2": -0.6975330931255082,
+        "spearman": 0.4001837813099494
+      }
+    },
+    "n_rows": 17,
+    "n_tokenizers": 5,
+    "target": "mae"
+  },
+  "n_bootstrap": 1000,
+  "n_causal_runs": 19,
+  "n_stage2_orderings": 17,
+  "phase2_dir": "experiments/results/phase2",
+  "seed": 42,
+  "val_bp_atom_analysis": {
+    "W_partial_fertility_seqlen": {
+      "kendall": 0.2818601515271634,
+      "n": 14.0,
+      "partial_kendall": -0.06710955988741986,
+      "partial_kendall_ci_high": 0.29041055518050274,
+      "partial_kendall_ci_low": -0.41236076233592334,
+      "partial_spearman": -0.2204018967074182,
+      "partial_spearman_ci_high": 0.2235284193176392,
+      "partial_spearman_ci_low": -0.5503814447778244,
+      "pearson": -0.033372935973462525,
+      "spearman": 0.31299343803122537
+    },
+    "baseline_monotonicity": {
+      "baseline_names": [
+        "smirk_gpe",
+        "spe",
+        "ape",
+        "molwarp"
+      ],
+      "baseline_rows": [],
+      "breaches_monotonicity": false,
+      "mean_baseline_residual": NaN,
+      "n_baselines": 1,
+      "n_others": 18,
+      "overall_spearman_W_vs_target": -0.08963773623866855
+    },
+    "correlations": {
+      "fertility": {
+        "kendall": 0.3892354473470352,
+        "n": 14.0,
+        "partial_kendall": -0.04026573593245192,
+        "partial_kendall_ci_high": 0.20126618174431785,
+        "partial_kendall_ci_low": -0.19137871302697626,
+        "partial_spearman": 1.942890293094024e-16,
+        "partial_spearman_ci_high": 1.2598429244281558e-15,
+        "partial_spearman_ci_low": -4.996108379156705e-16,
+        "pearson": 0.21754158792443262,
+        "spearman": 0.45157068540382905
+      },
+      "molwarp_distortion_W": {
+        "kendall": 0.2818601515271634,
+        "n": 14.0,
+        "partial_kendall": -0.07067534927402194,
+        "partial_kendall_ci_high": 0.2018514119060415,
+        "partial_kendall_ci_low": -0.20115477592983494,
+        "partial_spearman": 1.1102230246251565e-16,
+        "partial_spearman_ci_high": 1.0547429519059733e-15,
+        "partial_spearman_ci_low": -6.245849052854281e-16,
+        "pearson": -0.033372935973462525,
+        "spearman": 0.31299343803122537
+      },
+      "norm_bandwidth": {
+        "kendall": 0.06710955988741986,
+        "n": 14.0,
+        "partial_kendall": 0.12721562869323952,
+        "partial_kendall_ci_high": 0.4535155454860754,
+        "partial_kendall_ci_low": -0.24764395249127805,
+        "partial_spearman": 0.17741478068089472,
+        "partial_spearman_ci_high": 0.5322280653046652,
+        "partial_spearman_ci_low": -0.1991178442691109,
+        "pearson": 0.3434092033557441,
+        "spearman": 0.04539599482895636
+      },
+      "norm_edge_span": {
+        "kendall": 0.3892354473470352,
+        "n": 14.0,
+        "partial_kendall": 0.06710955988741986,
+        "partial_kendall_ci_high": 0.2684519919394233,
+        "partial_kendall_ci_low": -0.16399095300373498,
+        "partial_spearman": 0.0996540260106887,
+        "partial_spearman_ci_high": 0.22943313748452746,
+        "partial_spearman_ci_low": -2.6393817686987096e-16,
+        "pearson": 0.35461707792416225,
+        "spearman": 0.5041344688899889
+      },
+      "seq_len": {
+        "kendall": 0.3892354473470352,
+        "n": 14.0,
+        "partial_kendall": -0.04026573593245192,
+        "partial_kendall_ci_high": 0.20126618174431785,
+        "partial_kendall_ci_low": -0.19137871302697626,
+        "partial_spearman": 1.942890293094024e-16,
+        "partial_spearman_ci_high": 1.2598429244281558e-15,
+        "partial_spearman_ci_low": -4.996108379156705e-16,
+        "pearson": 0.2161408042248253,
+        "spearman": 0.45157068540382905
+      }
+    },
+    "label": "Wave-1 causal-LM tokenizer table",
+    "loto": {
+      "base": {
+        "n": 14.0,
+        "n_groups": 4.0,
+        "r2": -0.9666039486328166,
+        "spearman": -0.06984125702370388
+      },
+      "base_plus_W": {
+        "n": 14.0,
+        "n_groups": 4.0,
+        "r2": -0.9614057871982329,
+        "spearman": -0.0878648072233694
+      }
+    },
+    "n_rows": 19,
+    "n_tokenizers": 9,
+    "target": "val_bp_atom"
+  },
+  "w_tokenizers": [
+    "adversarial",
+    "ape",
+    "atom_in_smiles",
+    "bfs",
+    "canonical",
+    "molwarp",
+    "molwarp_train_fitted",
+    "randomized",
+    "rcm",
+    "safe",
+    "selfies",
+    "smirk_gpe",
+    "spe",
+    "spectral"
+  ]
+}

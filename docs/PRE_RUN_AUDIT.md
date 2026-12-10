@@ -139,4 +139,26 @@ Full SHA-256 digests for all 18 files (including `coords_3d.npz` and `macrocycle
 
 ---
 
-*(Post-Fix Regression Test Verification & Phase 1(e) Refit Deltas will be appended immediately after Phase 1 worker branches pass review and merge.)*
+## 3. Post-Fix Regression Verification & Additional Phase 2 Discrepancies Exposed
+
+### 3.1 Phase 1 Fixes Merged & Verified on `research/break-and-rebuild`
+
+| Discrepancy | Fixing Commit | Regression Tests | Verified Result |
+|---|---|---|---|
+| 1(a) Stopping rule (`wall_clock`/`max_steps` preemption) | `6047017` (`w-p1-train-harness`) | `tests/test_phase1_harness_audit.py` | Raises hard `RuntimeError` & writes NO `.DONE.json` when `--iso-flops` is pre-empted; driver `BUDGET_SEC` raised to `3600`. |
+| 1(b) Non-embedding FLOPs + per-sequence regression head | `d57e392` (`w-p1-flops-bpatom`) | `tests/test_phase1_flops_bpatom.py` | Hand-derived FLOPs exact to `<1e-9` across `V={165, 2048}`, `S={16, 64}` for `causal_lm` & `qm9_intensive`; sparse embedding lookup excluded. |
+| 1(c) Lossless `val_bp_atom` exactness & zero `<unk>` | `d57e392` + `6047017` | `tests/test_phase1_flops_bpatom.py`, `tests/test_phase1_harness_audit.py` | Syntax-splitting invariance `<1e-12`; closed/base vocabs pre-registered (`val_unk_token_count == 0`). |
+| 1(d) Vocab-invariant block init, strict truncation, seeded `randomized` | `d57e392` + `6047017` | `tests/test_phase1_flops_bpatom.py`, `tests/test_phase1_harness_audit.py` | Bit-identical `blocks`/`final_norm` across `V=165` vs `V=2048`; strict truncation guard active under `--iso-flops`; `--seed` propagated to `RandomizedSmilesTokenizer`. |
+| 1(e) Train-only zero-leakage fitting + fast inverted-index BPE | `e8deaa3` + `8af16b0` | `tests/test_phase1_leakage_audit.py` | `SpeTokenizer`/`ApeTokenizer`/`SmirkGpeTokenizer` accept `corpus=train_smiles` (bit-identical inverted-index merges); `TrainFittedMolWarpTokenizer` mines strictly from train. |
+| 1(f) `--batch-tokens`, LR step-on-optimizer, `--weight-decay`, `--dropout` | `6047017` (`w-p1-train-harness`) | `tests/test_phase1_harness_audit.py` | Matches `mean_tokens_per_optimizer_step` across 3x fertility gaps (`~494–506` tokens/step across all 10 decomposition arms). |
+| 1(g) End-to-end determinism | `6047017` (`w-p1-train-harness`) | `tests/test_phase1_harness_audit.py` | Back-to-back 50-step runs bit-for-bit identical in weights, `val_bp_atom`, `total_flops`, `tokens_processed` for both `canonical` and `randomized`. |
+
+### 3.2 Two Additional Lethal Bugs Exposed by the Scaled 6,000-Molecule Benchmark
+
+1. **Frozen `MolWarpTokenizer` v1 Violates 100% Bijection on Real Chlorinated Drug-Like Molecules (`src/molwarp/tokenizer.py:148-171`):**
+   - **Evidence:** On `zinc250k/val.parquet` (`N=2,000`), `MolWarpTokenizer` v1 fails bijection on **9/2,000 molecules (`bijection_rate = 0.9955`, `unk_rate = 0.000270`)** and on `macrocycles/val.parquet` (`N=2,000`) fails on **14/2,000 molecules (`bijection_rate = 0.9930`, `unk_rate = 0.000383`)**. Example: `COc1cc(C/N=C(\C)C2C(=O)NC(=O)N(c3cc(Cl)ccc3Cl)C2=O)cc(OC)c1OC` decodes to `...c2cc(Cl)ccc2C[UNK])C1=O` (RDKit parse failure).
+   - **Root Cause:** `_optimal_lex` runs character-level DP iterating `_LENGTHS` longest-first. Because `"c2C"` is in `STATIC_VOCAB` while `"l"` is not, `["c2C", "l", ")"]` (cost 3, using raw-char fallback `"l"` -> `"[UNK]"`) ties `["c2", "Cl", ")"]` (cost 3) and wins the tie-break, destroying `Cl` into `C[UNK]`.
+   - **Action:** Frozen v1 `src/molwarp/tokenizer.py` is kept untouched per Hard Rule #3. `MolWarpV2` will lex strictly over pre-tokenized OpenSMILES glyphs (`Cl`, `Br`, `Si`, `Se`, `@@`, `%NN`) so multi-character element glyphs can NEVER be split.
+2. **QM9 `RenumberAtoms` Rare Chiral Edge Cases & Benchmark 3D-InChIKey Fix:**
+   - **Evidence:** During initial benchmarking, attaching heavy-atom-only 3D coords from `coords_3d.npz` without explicit Hs caused RDKit `MolToInchiKey(mol_3d)` to lose tetrahedral stereochemistry on `56.85%` of QM9 molecules (fixed in `8af16b0` by computing `expected_inchikey` from 2D `Chem.MolFromSmiles(canonical_smiles)` before attaching 3D coords). After that fix, `canonical`, `spe`, `ape`, `smirk_gpe`, `atom_in_smiles`, `selfies`, `safe`, and `randomized` all hit `1.0000` bijection on QM9 (`N=2,000`), while `rcm` (`0.9975`), `adversarial` (`0.9990`), `bfs` (`0.9995`), `spectral` (`0.9995`), and `molwarp` (`0.9995`) still exhibit `1–5/2,000` rare RDKit `RenumberAtoms -> MolToSmiles(canonical=False)` stereochemistry edge-case drops on QM9. `MolWarpV2` must verify exact InChIKey round-trip on every candidate ordering before emission (fail-safe fallback).
+
