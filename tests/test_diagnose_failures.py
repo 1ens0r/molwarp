@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -525,6 +526,87 @@ def test_within_target_z_standardization() -> None:
 # ---------------------------------------------------------------------------
 # End-to-end diagnosis
 # ---------------------------------------------------------------------------
+
+
+def test_load_metrics_dedupes_skips_done_and_populates_dataset(
+    tmp_path: Path,
+) -> None:
+    results_dir = tmp_path / "results"
+    results_dir.mkdir()
+    payload = {
+        "task": "qm9_intensive",
+        "dataset_name": "qm9_c7h10o2",
+        "total_flops": 1.0e12,
+        "mean_seq_len": 12.0,
+        "config": {
+            "tokenizer": "canonical",
+            "pos_encoding": "rope",
+            "arch": "causal",
+        },
+    }
+    encoded = json.dumps(payload)
+    (results_dir / "foo.json").write_text(encoded, encoding="utf-8")
+    (results_dir / "metrics_foo.json").write_text(encoded, encoding="utf-8")
+    (results_dir / "foo.DONE.json").write_text(encoded, encoding="utf-8")
+    # Non-run artifacts must be ignored rather than parsed as metrics rows.
+    (results_dir / "cpu_distortion_baselines.json").write_text(
+        json.dumps({"tokenizer": "canonical"}), encoding="utf-8"
+    )
+    (results_dir / "mechanistic_pe_mask.json").write_text(
+        json.dumps({"rows": [], "columns": [], "values": []}), encoding="utf-8"
+    )
+
+    metrics = diagnose_failures.load_metrics(results_dir)
+    assert len(metrics) == 1, "metrics_<run>/<run>/<run>.DONE must collapse to one run"
+    assert metrics.iloc[0]["dataset"] == "qm9_c7h10o2"
+    # The legacy ``<run>.json`` is deterministically preferred.
+    assert metrics.iloc[0]["metrics_file"] == "foo.json"
+
+
+def test_compute_distortion_features_extracts_molwarp_w() -> None:
+    assert {
+        "molwarp_distortion_W",
+        "molwarp_w_2d",
+        "molwarp_w_3d",
+    }.issubset(set(diagnose_failures.DISTORTION_METRICS))
+    assert {
+        "molwarp_distortion_W",
+        "molwarp_w_2d",
+        "molwarp_w_3d",
+    }.issubset(set(diagnose_failures.FEATURE_COLUMNS))
+
+    features = diagnose_failures.compute_distortion_features(
+        "CCO", "canonical", "dfs", n_confs=1, conformer_cache={}
+    )
+    for key in ("molwarp_distortion_W", "molwarp_w_2d", "molwarp_w_3d"):
+        assert key in features
+        assert math.isfinite(features[key])
+
+
+def test_stage2_summary_uses_portable_artifact_paths(tmp_path: Path) -> None:
+    results_dir = tmp_path / "results"
+    out_dir = tmp_path / "stage2"
+    _write_synthetic_results(results_dir)
+
+    diagnose_failures.run_diagnostics(
+        results_dir,
+        out_dir,
+        n_bootstrap=0,
+        max_mols_distortion=20,
+        top_k_worst=2,
+        n_confs=1,
+    )
+
+    summary = (out_dir / "stage2_summary.md").read_text(encoding="utf-8")
+    # No absolute local path / Windows drive letter leaks into the summary.
+    assert str(out_dir) not in summary
+    assert re.search(r"[A-Za-z]:[\\/]", summary) is None
+    artifact_lines = [line for line in summary.splitlines() if "→" in line]
+    assert artifact_lines
+    for line in artifact_lines:
+        portable = line.rsplit("`", 2)[1]
+        assert "\\" not in portable
+        assert not portable.startswith("/")
 
 
 def test_diagnose_end_to_end(tmp_path: Path) -> None:

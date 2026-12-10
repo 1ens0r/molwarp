@@ -58,6 +58,22 @@ DEFAULT_TOP_K_WORST = 25
 
 MACROCYCLE_RING_SIZE = 12
 
+METRICS_PREFIX = "metrics_"
+DONE_SUFFIX = ".DONE.json"
+
+# Aggregate / artifact files that are not training runs and must never be
+# ingested as metrics rows (they lack task/tokenizer metadata).
+NON_RUN_STEMS: frozenset[str] = frozenset(
+    {
+        "cpu_distortion_baselines",
+        "mechanistic_pe_mask",
+        "causal_isolation",
+        "causal_isolation_report",
+        "pe_mask_ablation",
+        "suite_summary",
+    }
+)
+
 TARGET_COLUMNS: tuple[str, ...] = (
     "abs_error",
     "excess_transformer_error",
@@ -113,6 +129,9 @@ DISTORTION_METRICS: tuple[str, ...] = (
     "spearman_2d",
     "boltzmann_3d_distortion",
     "max_ring_size",
+    "molwarp_distortion_W",
+    "molwarp_w_2d",
+    "molwarp_w_3d",
 )
 
 RING_SPAN_METRIC = "ring_closure_jump_max"
@@ -162,6 +181,9 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "spearman_2d",
     "boltzmann_3d_distortion",
     "max_ring_size",
+    "molwarp_distortion_W",
+    "molwarp_w_2d",
+    "molwarp_w_3d",
     "is_macrocycle",
     "is_bridged_or_spiro",
     "topology_regime",
@@ -408,11 +430,26 @@ def load_predictions(results_dir: str | Path) -> pd.DataFrame:
 
 
 def load_metrics(results_dir: str | Path) -> pd.DataFrame:
-    """Load run metrics from ``*.json`` (``metrics_*.json`` included)."""
+    """Load one row per run from ``*.json`` (``metrics_*.json`` included).
+
+    Completion markers (``<run>.DONE.json``), aggregate artifacts (e.g.
+    ``cpu_distortion_baselines`` / ``mechanistic_pe_mask``) and payloads without
+    task/tokenizer metadata are skipped.  When a run is written twice
+    (``<run>.json`` plus ``metrics_<run>.json``) it is de-duplicated on the
+    canonical ``run_id``, deterministically preferring the legacy
+    ``<run>.json`` so the same run is never double-counted.
+    """
 
     results_dir = Path(results_dir)
-    rows: list[dict[str, Any]] = []
+    best: dict[str, tuple[int, dict[str, Any]]] = {}
     for path in sorted(results_dir.glob("*.json")):
+        if path.name.endswith(DONE_SUFFIX):
+            continue
+        stem = path.stem
+        is_metrics = stem.startswith(METRICS_PREFIX)
+        run_id = stem[len(METRICS_PREFIX):] if is_metrics else stem
+        if run_id in NON_RUN_STEMS or stem in NON_RUN_STEMS:
+            continue
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -420,21 +457,33 @@ def load_metrics(results_dir: str | Path) -> pd.DataFrame:
         if not isinstance(payload, dict):
             continue
         config = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+        task = payload.get("task") or config.get("task")
+        tokenizer = config.get("tokenizer") or payload.get("tokenizer_name")
+        if task is None and tokenizer is None:
+            continue
+        dataset = (
+            payload.get("dataset_name")
+            or config.get("dataset_name")
+            or config.get("dataset")
+            or payload.get("dataset")
+        )
         row = {
             "metrics_file": path.name,
-            "task": payload.get("task") or config.get("task"),
-            "dataset": config.get("dataset") or payload.get("dataset"),
-            "tokenizer": config.get("tokenizer") or payload.get("tokenizer_name"),
+            "task": task,
+            "dataset": dataset,
+            "tokenizer": tokenizer,
             "arch_pos_enc": config.get("pos_encoding") or payload.get("pos_encoding"),
             "arch_mode": config.get("arch") or payload.get("arch"),
             "seq_len": payload.get("mean_seq_len"),
             "total_train_flops": payload.get("total_flops"),
             "val_metric": payload.get("val_metric"),
         }
-        if row["task"] is None and row["tokenizer"] is None:
-            continue
-        rows.append(row)
-    return pd.DataFrame(rows)
+        priority = 1 if is_metrics else 0
+        previous = best.get(run_id)
+        if previous is None or priority < previous[0]:
+            best[run_id] = (priority, row)
+    ordered = sorted(best.items(), key=lambda item: item[0])
+    return pd.DataFrame([row for _, (_, row) in ordered])
 
 
 def _fill_flops_from_metrics(
@@ -604,6 +653,9 @@ def compute_distortion_features(
             "ring_closure_stretch",
             "spearman_2d",
             "boltzmann_3d_distortion",
+            "molwarp_distortion_W",
+            "molwarp_w_2d",
+            "molwarp_w_3d",
         ):
             features[key] = _safe_float(metrics.get(key))
     except Exception:  # noqa: BLE001 - leave NaNs, keep the row auditable
@@ -613,6 +665,9 @@ def compute_distortion_features(
             "ring_closure_stretch",
             "spearman_2d",
             "boltzmann_3d_distortion",
+            "molwarp_distortion_W",
+            "molwarp_w_2d",
+            "molwarp_w_3d",
         ):
             features[key] = float("nan")
 
@@ -1732,7 +1787,10 @@ def _write_summary(
 
     lines.extend(["", "## Artifacts", ""])
     for name, out_path in outputs.items():
-        lines.append(f"- `{name}` → `{out_path}`")
+        # Render ports of the artifact name only: absolute Windows/local paths
+        # (``D:\...``) make the checked-in summary non-portable.
+        portable = Path(out_path).name
+        lines.append(f"- `{name}` → `{portable}`")
     lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
 
@@ -1774,7 +1832,7 @@ def run_diagnostics(
         summary_path = out_dir / "stage2_summary.md"
         summary_path.write_text(
             "# Stage 2 failure diagnosis summary\n\nNo `preds_*.parquet` artifacts "
-            f"found in `{results_dir}`.\n",
+            f"found in `{Path(results_dir).name}`.\n",
             encoding="utf-8",
         )
         outputs["stage2_summary"] = summary_path
