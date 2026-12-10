@@ -1,25 +1,28 @@
-"""Track A candidate tokenizer (fixed static vocabulary, <= 512 tokens).
+"""Track A candidate tokenizer (closed static vocabulary, exactly <= 512 tokens).
 
-``CandidateTokenizer`` is a lossless, fixed-vocabulary structural OpenSMILES
+``CandidateTokenizer`` is a lossless, closed-vocabulary structural OpenSMILES
 tokenizer combined with a direct W*-proxy multi-root atom-ordering search.
 
 Design constraints (Track A Stage 4 anti-reward-hacking contract):
 
-* The vocabulary is *static and finite* (defined below, ``<= 512`` tokens) and
-  is built from chemically universal OpenSMILES atoms/syntax *before* seeing
-  any molecule.  Every multi-character token spans at most ``two`` heavy atoms
-  (atom + attached syntax, a bond-led atom, or a common two-atom pair).
-* Any input fragment not covered by a static token falls back to the 165
-  OpenSMILES base glyphs, so the tokenizer emits no ``[UNK]`` on any valid
-  OpenSMILES and never mints arbitrary chain/ring tokens.  Typical fertility
-  is ~1.1 tokens / heavy atom (comparable to Atom-in-SMILES / Smirk-GPE).
+* The vocabulary is *static, closed and finite* (``<= 512`` tokens).  It is
+  seeded once from the 165 universal OpenSMILES base glyphs, a small set of
+  whole-bracket atoms, and a frozen list of one/two-heavy-atom fragments mined
+  offline from the *training* split (scaffold-disjoint from validation).  Every
+  multi-character token spans at most ``two`` heavy atoms; ``_closed = True`` is
+  set right after seeding, so ``vocab_size`` never grows on new molecules.
+* Any coverage gap falls back to single base glyphs, so the tokenizer emits no
+  ``[UNK]`` on any valid OpenSMILES (stereo, E/Z, charges, isotopes, salts,
+  ``%10+`` rings).  Typical fertility is ~0.57 tokens / heavy atom.
 * ``decode`` is the exact inverse (``"".join``), keeping the mapping 100%
   bijective (stereochemistry, charges, isotopes, aromaticity preserved).
+* Tokenisation uses an optimal minimum-token dynamic-programming lexer over the
+  closed vocabulary, which is deterministic and strictly lossless.
 * The input is canonicalized first, then a few farthest-point-sampling root
   orderings are rendered with ``Chem.RenumberAtoms`` and scored by a cheap
   topological W* proxy (exact 2D covalent channel + uniform 3D folding);
-  the lowest-proxy tokenization wins.  Encoding is therefore invariant to
-  input atom order.
+  duplicate orders/SMILES are skipped and the lowest-proxy tokenization wins.
+  Encoding is therefore invariant to input atom order.
 """
 
 from __future__ import annotations
