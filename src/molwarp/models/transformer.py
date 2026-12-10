@@ -243,6 +243,7 @@ def attention_distance_correlation(
     attention: torch.Tensor | Sequence[torch.Tensor],
     distances: torch.Tensor,
     mask: torch.Tensor | None = None,
+    mask_kind: str = "auto",
 ) -> list[float]:
     """Pearson correlation between attention weights and graph/token distances.
 
@@ -250,7 +251,20 @@ def attention_distance_correlation(
     which case layer/head correlations are averaged into one value per head).
     ``distances`` is ``[B, S, S]`` or ``[S, S]``. Returns one correlation per
     attention head (``nan`` when a head has constant inputs).
+
+    ``mask_kind`` disambiguates a 2-D mask whose shape is ambiguous when
+    ``B == S``:
+
+    * ``"auto"`` (default) preserves the historical behaviour: a
+      ``[S, S]``-shaped mask is treated as pairwise (and a ``[B, S]`` one as a
+      per-token mask).  For a 3-D ``[H, S, S]`` attention tensor a square mask
+      is therefore always pairwise.
+    * ``"pairwise"`` forces a pairwise ``[S, S]`` interpretation.
+    * ``"token"`` forces a per-token ``[B, S]`` interpretation (its outer
+      product is used as the pairwise validity mask).
     """
+    if mask_kind not in ("auto", "token", "pairwise"):
+        raise ValueError(f"Unknown mask_kind={mask_kind!r}")
     if isinstance(attention, (list, tuple)):
         stacked = torch.stack([a.float() for a in attention], dim=0)
         attention = stacked.mean(dim=0)
@@ -273,13 +287,25 @@ def attention_distance_correlation(
         if valid.dim() == 1:
             valid = valid.unsqueeze(0)
         if valid.dim() == 2:
-            if tuple(valid.shape) == (attn.shape[-2], attn.shape[-1]):
-                # Pairwise [S, S] mask.
-                valid = valid.unsqueeze(0).unsqueeze(0)
-            elif valid.shape[-1] == attn.shape[-1] and valid.shape[0] in (
+            is_pairwise_shape = tuple(valid.shape) == (attn.shape[-2], attn.shape[-1])
+            is_token_shape = valid.shape[-1] == attn.shape[-1] and valid.shape[0] in (
                 1,
                 attn.shape[0],
+            )
+            if mask_kind == "pairwise" or (
+                mask_kind == "auto" and is_pairwise_shape
             ):
+                if not is_pairwise_shape:
+                    raise ValueError(
+                        "pairwise mask must be [S, S] compatible with attention"
+                    )
+                # Pairwise [S, S] mask.
+                valid = valid.unsqueeze(0).unsqueeze(0)
+            elif mask_kind == "token" or is_token_shape:
+                if not is_token_shape:
+                    raise ValueError(
+                        "token mask must be [B, S] or [S] compatible with attention"
+                    )
                 # Key/valid-token mask [B, S] (or [S]); form its outer product.
                 valid = valid.unsqueeze(1).unsqueeze(-1) & valid.unsqueeze(1).unsqueeze(2)
             else:

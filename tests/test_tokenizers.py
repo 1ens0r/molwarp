@@ -218,6 +218,31 @@ def test_base_glyph_vocab_is_165_and_open_vocab():
         assert tokenizer.convert_ids_to_tokens(ids) == tokens
 
 
+def test_double_at_stereo_glyph_is_lexed_as_one_token():
+    tokenizer = OpenSMILESGlyphTokenizer()
+    smiles = "[C@@H](N)C(=O)O"
+    tokens = tokenizer._glyph_lex(smiles)
+    assert tokens == ["[", "C", "@@", "H", "]", "(", "N", ")", "C", "(", "=", "O", ")", "O"]
+    assert "@@" in tokens
+    assert "@" not in tokens
+    assert "".join(tokens) == smiles
+
+    single = "[C@H](N)C(=O)O"
+    single_tokens = tokenizer._glyph_lex(single)
+    assert "@" in single_tokens
+    assert "@@" not in single_tokens
+    assert "".join(single_tokens) == single
+
+    # Bijection and 165-glyph base vocab are unaffected by the @@ split.
+    assert tokenizer.base_vocab_size == 165
+    assert tokenizer.vocab_size == 165
+    for source in (smiles, single):
+        encoded = tokenizer.encode(source)
+        decoded = tokenizer.decode(encoded)
+        assert _inchikey(decoded) == _inchikey(source), (source, decoded)
+        assert _canonical(decoded) == _canonical(source), (source, decoded)
+
+
 def test_high_ring_index_glyphs_lexed():
     tokenizer = OpenSMILESGlyphTokenizer()
     smiles = "C%10CC%11CC%12CC%13CC%14CC1"

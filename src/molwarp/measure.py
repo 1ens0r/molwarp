@@ -461,8 +461,16 @@ def _embed_multiple_conformers(
     return cids
 
 
-def _force_field_energy(mol_h: Chem.Mol, conf_id: int) -> float | None:
-    """Minimise ``conf_id`` in place and return its force-field energy."""
+def _force_field_energy(
+    mol_h: Chem.Mol, conf_id: int, minimize: bool = True
+) -> float | None:
+    """Return the force-field energy of ``conf_id``.
+
+    When ``minimize`` is true the conformer is minimised in place first (used
+    for freshly embedded ETKDGv3 conformers).  When false the single-point
+    energy of the exact input coordinates is returned without mutating them,
+    which is required when evaluating pre-existing conformers.
+    """
     try:
         if AllChem.MMFFHasAllMoleculeParams(mol_h):
             props = AllChem.MMFFGetMoleculeProperties(mol_h, mmffVariant="MMFF94s")
@@ -471,7 +479,8 @@ def _force_field_energy(mol_h: Chem.Mol, conf_id: int) -> float | None:
                     mol_h, props, confId=conf_id
                 )
                 if force_field is not None:
-                    force_field.Minimize(maxIts=200)
+                    if minimize:
+                        force_field.Minimize(maxIts=200)
                     return float(force_field.CalcEnergy())
     except Exception:  # noqa: BLE001 - fall back to UFF
         pass
@@ -482,7 +491,8 @@ def _force_field_energy(mol_h: Chem.Mol, conf_id: int) -> float | None:
                 mol_h, confId=conf_id, ignoreInterfragInteractions=False
             )
             if force_field is not None:
-                force_field.Minimize(maxIts=200)
+                if minimize:
+                    force_field.Minimize(maxIts=200)
                 return float(force_field.CalcEnergy())
     except Exception:  # noqa: BLE001 - no force-field energy available
         pass
@@ -589,7 +599,7 @@ def _energy_from_conformer(mol: Chem.Mol, conf_id: int) -> float:
 
     try:
         mol_h = Chem.AddHs(mol, addCoords=True)
-        energy = _force_field_energy(mol_h, conf_id)
+        energy = _force_field_energy(mol_h, conf_id, minimize=False)
         if energy is not None and math.isfinite(energy):
             return float(energy)
     except Exception:  # noqa: BLE001 - uniform weights are an acceptable fallback
@@ -1161,8 +1171,24 @@ def compute_distortion(
         mean_distances = np.asarray(ensemble["mean_distances"], dtype=float)
         ensemble_heavy = list(ensemble["heavy_indices"])
     except Exception:  # noqa: BLE001 - cleanly degrade to a 2D-only score
+        ensemble = None
         mean_distances = None
         ensemble_heavy = []
+
+    conformer_n_confs = 0
+    conformer_3d_valid = 0.0
+    if ensemble is not None:
+        try:
+            conformer_n_confs = int(ensemble.get("num_conformers", 0))
+        except (TypeError, ValueError):
+            conformer_n_confs = 0
+        if (
+            conformer_n_confs > 0
+            and mean_distances is not None
+            and mean_distances.size > 0
+            and bool(np.isfinite(mean_distances).all())
+        ):
+            conformer_3d_valid = 1.0
 
     if mean_distances is not None and n >= 2 and L > 1:
         if ensemble_heavy == heavy:
@@ -1292,4 +1318,6 @@ def compute_distortion(
         "num_heavy_atoms": float(n),
         "fertility": float(fertility),
         "num_3d_contacts": float(num_3d_contacts),
+        "conformer_3d_valid": float(conformer_3d_valid),
+        "conformer_n_confs": float(conformer_n_confs),
     }
