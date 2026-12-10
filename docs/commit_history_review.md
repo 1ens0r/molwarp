@@ -1,11 +1,13 @@
 # molwarp — Engineering History Audit of `main`
 
-> **Snapshot notice (added in review revision).** This document is a point-in-time audit of first-parent `main` from `1b4bb4f` through **`264bb1a`** (2026-12-09 21:45). `main` has since moved ahead — at the time of this revision its tip is `7f67b3d` — so every "at `HEAD`" or "current main" statement below means *at `264bb1a`*, not at today's tip.
+> **Snapshot notice (added in review revision).** This document is a point-in-time audit of first-parent `main` from `1b4bb4f` through **`264bb1a`** (2026-12-09 21:45). `main` has since moved ahead — it was at `7f67b3d` when the review began, `ae19378` when this revision was drafted, and `886e469` when it was rebased — so every "at `HEAD`" or "current main" statement below means *at `264bb1a`*, not at today's tip.
 >
 > Items in this report that have since been addressed on `main`:
 > - `7bac1c1` / `91cb2db` removed the committed `smoke__*` artifacts, fixed the XGBoost `excess_transformer_error` join, and added per-target z-standardised partial correlations.
-> - `4a63c01` / `677d7a4` / `57b06b1` froze the learned W* functional in `docs/MATH_SPEC.md` and `src/molwarp/measure.py`, wired the `conformer_cache` argument through `compute_distortion`, and added a frozen-invariant fallback to `autoresearch/eval_track_a.py` (Track A no longer fails closed).
+> - `4a63c01` froze the learned W* functional in `docs/MATH_SPEC.md`; `677d7a4` implemented it in `src/molwarp/measure.py`, wired the `conformer_cache` argument through `compute_distortion`, and added a fallback in `autoresearch/eval_track_a.py` that runs `tests/test_measure.py` + `tests/test_tokenizers.py` when the frozen suite is absent (Track A no longer fails closed, although this fallback is *not* the immutable invariant suite); `57b06b1` merged that freeze.
 > - `tests/invariants/` is still absent from `main`, so `autoresearch/eval_track_b.py` still fails closed.
+>
+> `main` has also advanced with Stage-4 work after `7f67b3d` (`23777d3`, `7eb910e`, `ae19378`) and Stage-5 handoff documentation (`886e469`), which are outside this audit's scope.
 >
 > See the Research Synthesis (§3) for which findings are historical versus still open.
 
@@ -28,7 +30,7 @@
 | Codebase | Python ≥3.11, `hatchling` + `uv`; RDKit, NumPy/SciPy/NetworkX, PyTorch, XGBoost, pandas/pyarrow, matplotlib |
 | Headline deliverable | `molwarp.measure` (12 2D/3D tokenization-distortion metrics), 13 tokenizers, a RoPE/ALiBi/NoPE × causal/MLM Transformer, iso-FLOPs harness, QM9/ZINC250k/macrocycle dataset builder, Stage-2 failure diagnostics, and GPU run automation |
 | Audit output | `docs/commit_history_review.md` (in this repository) |
-| Snapshot | `264bb1a` (audit scope). Current `main` at this revision: `7f67b3d` |
+| Snapshot | `264bb1a` (audit scope). This revision is rebased onto `886e469`; `main` continues to advance. |
 
 ### Chronological Evolution Table
 
@@ -43,7 +45,7 @@
 | 7 | `08c3400` | 2026-12-09 | `docs/` | Major Milestone | Freezes formal MATH_SPEC: alignment, 2D/3D distortion, bijection, iso-FLOPs. |
 | 8 | `c7aca11` | 2026-12-09 | `/` | Refactor/Housekeeping | README progress board claims four Wave-1 worker branches before they merge. |
 | 9 | `15d023c` | 2026-12-09 | `src/molwarp/`, `tests/`, `/` | Major Milestone | Merges `pyproject.toml` + `molwarp.measure` (936 lines) + 14 metric tests. |
-| 10 | `40c9338` | 2026-12-09 | `src/molwarp/`, `tests/` | Major Milestone | Merges OpenSMILES glyph vocab, 13 baseline tokenizers, Track-A candidate. |
+| 10 | `40c9338` | 2026-12-09 | `src/molwarp/`, `tests/` | Major Milestone | Merges OpenSMILES glyph vocab, 12 baseline tokenizers + Track-A candidate. |
 | 11 | `1bef184` | 2026-12-09 | `src/molwarp/models/`, `experiments/`, `autoresearch/` | Major Milestone | Merges Transformer, XGBoost, FLOPs accountant, trainer, GPU suite. |
 | 12 | `b0e6f9e` | 2026-12-09 | `experiments/`, `tests/` | Feature/Method Change | Merges leakage-free split generator, CPU distortion runner, 4 figures. |
 | 13 | `e0fc4d6` | 2026-12-09 | `autoresearch/splits/`, `experiments/results\|figures/` | Feature/Method Change | Commits 270-molecule frozen splits, 13-tokenizer CPU metrics, 2 figures. |
@@ -787,7 +789,7 @@ Stage 1 adds a deterministic, resumable, SHA-locked dataset builder for QM9 / C7
 
 ### 3. Recurring issues, unresolved limitations, and message/code discrepancies
 
-1. **`tests/invariants/` is still absent from `main`.** It is referenced by `AGENTS.md`, `GEMINI.md`, both `autoresearch/eval_track_*.py`, `audit_branch.py`, the Track-A/B programs, and the README To Do — but even at the current tip (`7f67b3d`) `git ls-tree main` shows no such directory. At the audited snapshot (`264bb1a`) **both** evaluators failed closed (`FAIL-CLOSED: No test_*.py files found`), making the advertised Track A/B loops non-functional. Since `677d7a4` / `57b06b1`, `eval_track_a.py` falls back to a frozen set of existing test files, so Track A can run; `eval_track_b.py` still fails closed, so Track B remains non-runnable until the invariant directory lands.
+1. **`tests/invariants/` is still absent from `main`.** It is referenced by `AGENTS.md`, `GEMINI.md`, both `autoresearch/eval_track_*.py`, `audit_branch.py`, the Track-A/B programs, and the README To Do — but even at the tip used for this revision (`886e469`) `git ls-tree main` shows no such directory. At the audited snapshot (`264bb1a`) **both** evaluators failed closed (`FAIL-CLOSED: No test_*.py files found`), making the advertised Track A/B loops non-functional. Since `677d7a4` (merged in `57b06b1`), `eval_track_a.py` falls back to the **mutable** `tests/test_measure.py` + `tests/test_tokenizers.py` pair when the frozen suite is missing, so Track A can run but its gate is no longer the immutable invariant suite; `eval_track_b.py` still fails closed, so Track B remains non-runnable until the invariant directory lands.
 2. **The "low-distortion ordering" hypothesis is not supported by the project's own metric.** In `experiments/results/cpu_distortion_baselines.csv`, canonical DFS has `val_metric=0.40305` while RCM (the Track-A starting point) is `0.43821`, Spectral `0.43752`, BFS `0.42140`, Randomized `0.43707`. In the 30-run GPU sweep, canonical also has the best causal-LM BPB (3.505) and RCM the worst among fixed-vocab arms (4.063). So "lower distortion ⇒ lower BPB" is internally consistent, but the *proposed intervention* (RCM/Spectral/MinLA reordering) increases the very distortion it is meant to reduce. Possible causes: `RenumberAtoms` + `MolToSmiles(canonical=False)` does not realise the intended traversal order in the emitted string; ring-closure digits dominate the span; or the metric rewards canonical DFS by construction. This needs a dedicated ablation (measure realised atom order vs requested order) before any method claim.
 3. **Baseline fidelity.** `SPE`, `APE`, `Smirk-GPE`, and `SAFE` are glyph-BPE / dot-split reimplementations trained on a 31-molecule hard-coded corpus, not the published algorithms. `SafeTokenizer` produces byte-identical tokens to canonical SMILES on the test set (confirmed by identical metrics). The paper must either swap in official implementations or relabel these arms.
 4. **Stage-2 evidence is near-null and confounded *in the audited snapshot*.** At `264bb1a` the largest partial correlation was 0.022 with partial R²≈0.0005; `boltzmann_3d_distortion` was negative; the XGBoost control join failed (empty `excess_transformer_error`, only three controls); `abs_error` pooled heterogeneous target scales; and only `canonical` had `mean_bits_per_heavy_atom` populated in `causal_isolation_report.csv`. PR #3's own follow-up commit names exactly these defects, and `7bac1c1` / `91cb2db` subsequently fixed the join, added per-target z-standardisation, and removed the smoke artifacts. The near-null result must therefore be re-derived from current `main` before citation, but it remains the correct description of the audited evidence.
@@ -811,3 +813,4 @@ Stage 1 adds a deterministic, resumable, SHA-locked dataset builder for QM9 / C7
 - **Not inspected:** side/worker branches, PR branch commits, and GitHub issue/CI metadata — per the strict `main`-only rule.
 - **Cleanup:** the fresh single-branch audit clone and the temporary per-commit patch dumps were removed after the report was assembled; only this Markdown file is retained.
 - **Revision 2 (review response):** escaped the table pipe in row 13, switched the output path to the in-repo `docs/commit_history_review.md`, added the snapshot banner and current-`main` reconciliation, corrected the latency range (0.048–0.547 overall; 0.048–0.370 fixed-vocab), the 30-row `suite_summary.csv` counts (20 causal / 9 QM9 / 1 XGBoost), the `data_is_synthetic` provenance date, the 39 `preds_*.parquet` count, and the measured 32-arm FLOPs spread (0.561% range, 0.175% CV), and re-qualified the "at `HEAD`" statements as snapshot-scoped.
+- **Revision 3 (post-review merge check):** refreshed the `main` references to the review tip (`7f67b3d`), the draft tip (`ae19378`), and the final rebase tip (`886e469`), noted the Stage-4/Stage-5 work outside the audit range, described the `eval_track_a.py` fallback precisely (mutable `tests/test_measure.py` + `tests/test_tokenizers.py`, not the frozen invariant suite), corrected the #10 table summary from "13 baseline tokenizers" to "12 baseline tokenizers + Track-A candidate", and turned the `docs/README.md` mention into an actual relative link.
