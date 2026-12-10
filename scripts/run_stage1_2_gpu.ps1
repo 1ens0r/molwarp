@@ -311,9 +311,9 @@ function Invoke-FullBaselines {
         Invoke-Arm "macrocycles__causal_lm__${tok}__rope__causal__${Preset}__s${Seed}" "macrocycles" @(
             "--task", "causal_lm", "--tokenizer", $tok, "--pos-encoding", "rope", "--arch", "causal")
     }
-    Invoke-Arm "zinc250k__classical_xgb__s${Seed}" "zinc250k" @(
-        "--task", "classical_xgb", "--tokenizer", "canonical_smiles", "--pos-encoding", "rope",
-        "--arch", "causal", "--targets", $targets)
+    # ZINC has no real regression targets, so an XGBoost arm there fails closed
+    # under --require-real-data. Use the QM9 C7H10O2 floor instead.
+    Invoke-ArmForce "qm9_c7h10o2__classical_xgb__s${Seed}" "qm9_c7h10o2" $Seed
     Invoke-Postprocess
     Invoke-Bundle
 }

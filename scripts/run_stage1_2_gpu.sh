@@ -284,9 +284,9 @@ run_full_baselines() {
     run_arm "macrocycles__causal_lm__${tok}__rope__causal__${PRESET}__s${SEED}" macrocycles \
       --task causal_lm --tokenizer "$tok" --pos-encoding rope --arch causal
   done
-  run_arm "zinc250k__classical_xgb__s${SEED}" zinc250k \
-    --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal \
-    --targets gap,mu,r2,u0
+  # ZINC has no real regression targets, so an XGBoost arm there fails closed
+  # under --require-real-data. Use the QM9 C7H10O2 floor instead.
+  run_arm_force "qm9_c7h10o2__classical_xgb__s${SEED}" qm9_c7h10o2 "$SEED" || true
   postprocess
   bundle
 }
