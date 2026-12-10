@@ -210,10 +210,29 @@ class _TransformerBlock(nn.Module):
 # ---------------------------------------------------------------------------
 # Loss / probing helpers
 # ---------------------------------------------------------------------------
+def _heavy_atom_total(heavy_atom_counts: Sequence[int] | torch.Tensor) -> int:
+    """Exact integer sum of heavy-atom counts (used as the bp-atom denominator).
+
+    Kept as a small helper so the split between tokenization/loss code and the
+    denominator is testable: ``bits_per_heavy_atom`` must divide the *same*
+    total heavy atoms regardless of how a molecule was tokenized.
+    """
+    if isinstance(heavy_atom_counts, torch.Tensor):
+        return int(heavy_atom_counts.sum().item())
+    return int(sum(int(x) for x in heavy_atom_counts))
+
+
 def cross_entropy_bits(
     logits: torch.Tensor, labels: torch.Tensor, ignore_index: int = -100
 ) -> torch.Tensor:
-    """Total cross-entropy in bits (summed over non-ignored positions)."""
+    """Total cross-entropy in **bits** (summed over non-ignored positions).
+
+    NLL is computed in nats with ``F.cross_entropy(reduction="sum")`` and then
+    converted with the exact factor ``1 / math.log(2.0)``.  Positions whose
+    label equals ``ignore_index`` (default ``-100``) contribute neither loss
+    nor token count, so BOS tokens and PAD positions are excluded while EOS
+    tokens (which carry a real label) are included.
+    """
     vocab = logits.shape[-1]
     nll_nats = F.cross_entropy(
         logits.reshape(-1, vocab),
@@ -230,11 +249,15 @@ def bits_per_heavy_atom(
     heavy_atom_counts: Sequence[int] | torch.Tensor,
     ignore_index: int = -100,
 ) -> float:
-    """Vocabulary-independent ``val_bp_atom`` = validation bits / heavy atoms."""
-    if isinstance(heavy_atom_counts, torch.Tensor):
-        total_atoms = int(heavy_atom_counts.sum().item())
-    else:
-        total_atoms = int(sum(int(x) for x in heavy_atom_counts))
+    """Vocabulary-independent ``val_bp_atom`` = validation bits / heavy atoms.
+
+    Exact by construction: total bits come from :func:`cross_entropy_bits`
+    (nats / ``math.log(2.0)``, masked with ``ignore_index``), and the
+    denominator is the exact integer heavy-atom total.  Because the numerator
+    is the *total* sequence NLL, a lossless re-tokenization that preserves the
+    probability of each molecule yields an identical value.
+    """
+    total_atoms = _heavy_atom_total(heavy_atom_counts)
     total_bits = float(cross_entropy_bits(logits, labels, ignore_index=ignore_index).item())
     return total_bits / max(total_atoms, 1)
 
@@ -409,8 +432,11 @@ class MolWarpTransformer(nn.Module):
         self.num_regression_targets = int(num_regression_targets)
         self.freeze_encoder = bool(freeze_encoder)
 
-        self.embedding = nn.Embedding(self.vocab_size, self.d_model, padding_idx=self.pad_token_id)
-        self.embed_dropout = nn.Dropout(dropout)
+        # Build (and initialize) the encoder stack *before* the vocabulary-sized
+        # embedding and heads.  This keeps the RNG draws for
+        # ``blocks``/``final_norm`` independent of ``vocab_size``: two models
+        # created with the same seed but different vocabularies receive
+        # bit-identical body weights.
         self.blocks = nn.ModuleList(
             [
                 _TransformerBlock(
@@ -420,6 +446,15 @@ class MolWarpTransformer(nn.Module):
             ]
         )
         self.final_norm = nn.LayerNorm(self.d_model)
+        # Initialize the body *before* constructing vocabulary-sized modules and
+        # before any other RNG consumer.  ``self.apply`` re-inits from the global
+        # RNG state, so doing it here guarantees the body weights depend only on
+        # the seed and architecture, never on ``vocab_size``.
+        self.blocks.apply(self._init_weights)
+        self.final_norm.apply(self._init_weights)
+
+        self.embedding = nn.Embedding(self.vocab_size, self.d_model, padding_idx=self.pad_token_id)
+        self.embed_dropout = nn.Dropout(dropout)
 
         if self.task in ("causal_lm", "mlm"):
             self.lm_head = nn.Linear(self.d_model, self.vocab_size, bias=False)
@@ -434,6 +469,13 @@ class MolWarpTransformer(nn.Module):
                 nn.Linear(self.d_model, self.num_regression_targets),
             )
 
+        # Initialize the vocabulary lookup and heads (body is already fixed).
+        self.embedding.apply(self._init_weights)
+        if self.lm_head is not None and not tie_embeddings:
+            self.lm_head.apply(self._init_weights)
+        if self.regression_head is not None:
+            self.regression_head.apply(self._init_weights)
+
         if self.freeze_encoder:
             for module in (self.embedding, self.blocks, self.final_norm):
                 for p in module.parameters():
@@ -444,10 +486,8 @@ class MolWarpTransformer(nn.Module):
         self._probe_store: list[torch.Tensor] = []
         self._probe_callbacks: list[Callable[[int, torch.Tensor, torch.Tensor], None]] = []
 
-        self.apply(self._init_weights)
         if tie_embeddings and self.embedding.padding_idx is not None:
-            # ``apply`` visits the tied ``lm_head`` after the embedding and
-            # would otherwise re-randomize the padding row.
+            # The tied ``lm_head`` shares this weight; keep the padding row zero.
             with torch.no_grad():
                 self.embedding.weight[self.embedding.padding_idx].zero_()
 
@@ -475,6 +515,46 @@ class MolWarpTransformer(nn.Module):
     @property
     def param_count(self) -> int:
         return int(sum(p.numel() for p in self.parameters()))
+
+    @property
+    def param_count_total(self) -> int:
+        """All unique parameters (tied embedding/head storage counted once)."""
+        return self.param_count
+
+    @property
+    def param_count_embedding(self) -> int:
+        """Sparse embedding-lookup parameters (``V * d_model``)."""
+        return int(self.embedding.weight.numel())
+
+    @property
+    def param_count_lm_head(self) -> int:
+        """Dense LM-projection parameters (``V * d_model``), or 0 if absent."""
+        if self.lm_head is None:
+            return 0
+        return int(self.lm_head.weight.numel())
+
+    @property
+    def param_count_regression_head(self) -> int:
+        """Parameters in the QM9 regression head, or 0 if absent."""
+        if self.regression_head is None:
+            return 0
+        return int(sum(p.numel() for p in self.regression_head.parameters()))
+
+    @property
+    def param_count_non_embed(self) -> int:
+        """Unique non-embedding parameters (``total - embedding``)."""
+        return int(self.param_count_total - self.param_count_embedding)
+
+    def param_breakdown(self) -> dict[str, int]:
+        """Return the dense/sparse/per-sequence parameter breakdown.
+
+        Delegates to :func:`molwarp.flops.count_linear_parameters` so the model
+        and the FLOPs accountant always agree on which parameters are charged
+        per token, per sequence, or not at all (sparse embedding lookups).
+        """
+        from molwarp.flops import count_linear_parameters  # local import: avoid cycle
+
+        return count_linear_parameters(self)
 
     @property
     def is_causal(self) -> bool:
