@@ -1138,22 +1138,33 @@ def _record_from_molecule(
 
 
 def _deduplicate_qm9(records: Sequence[dict]) -> tuple[list[dict], int]:
-    """Drop only *exact* duplicates keyed by ``(canonical_smiles, inchikey)``.
+    """Drop duplicates keyed by the *full* InChIKey, falling back to SMILES.
 
-    Deduplicating by the connectivity block alone would silently discard
-    distinct stereoisomers; those must be preserved (and later kept in the same
-    split by :func:`_scaffold_connectivity_group_keys`).
+    The full InChIKey is the zero-leakage identity used by the split checks, so
+    two records that share it must not survive as separate rows: tautomers and
+    resonance forms can have distinct canonical SMILES while normalising to the
+    same InChIKey. Using the full key (not the connectivity block) preserves
+    stereoisomers, whose second InChIKey block differs.
     """
 
-    seen: set[tuple[str, str]] = set()
+    seen_inchikey: set[str] = set()
+    seen_smiles: set[str] = set()
     unique: list[dict] = []
     duplicates = 0
     for record in sorted(records, key=lambda item: int(item["mol_id"])):
-        key = (record["canonical_smiles"], record["inchikey"])
-        if key in seen:
+        inchikey = _normalize_leakage_value(record.get("inchikey", ""))
+        smiles = record["canonical_smiles"]
+        if inchikey:
+            is_duplicate = inchikey in seen_inchikey
+        else:
+            is_duplicate = smiles in seen_smiles
+        if is_duplicate:
             duplicates += 1
             continue
-        seen.add(key)
+        if inchikey:
+            seen_inchikey.add(inchikey)
+        else:
+            seen_smiles.add(smiles)
         unique.append(record)
     return unique, duplicates
 
