@@ -1,4 +1,13 @@
-﻿# molwarp — Engineering History Audit of `main`
+# molwarp — Engineering History Audit of `main`
+
+> **Snapshot notice (added in review revision).** This document is a point-in-time audit of first-parent `main` from `1b4bb4f` through **`264bb1a`** (2026-12-09 21:45). `main` has since moved ahead — at the time of this revision its tip is `7f67b3d` — so every "at `HEAD`" or "current main" statement below means *at `264bb1a`*, not at today's tip.
+>
+> Items in this report that have since been addressed on `main`:
+> - `7bac1c1` / `91cb2db` removed the committed `smoke__*` artifacts, fixed the XGBoost `excess_transformer_error` join, and added per-target z-standardised partial correlations.
+> - `4a63c01` / `677d7a4` / `57b06b1` froze the learned W* functional in `docs/MATH_SPEC.md` and `src/molwarp/measure.py`, wired the `conformer_cache` argument through `compute_distortion`, and added a frozen-invariant fallback to `autoresearch/eval_track_a.py` (Track A no longer fails closed).
+> - `tests/invariants/` is still absent from `main`, so `autoresearch/eval_track_b.py` still fails closed.
+>
+> See the Research Synthesis (§3) for which findings are historical versus still open.
 
 > **Audit mode:** Strictly first-parent history of `main` (no side/worker/feature branches fetched or inspected).
 > **Method:** Fresh `git clone --branch main --single-branch` into an isolated temp workspace; per-commit `git diff <prev> <cur>`; every claim below verified against the actual patch or the checked-out file contents at that commit. Commit messages are used only as titles.
@@ -18,11 +27,12 @@
 | Primary authors | `1ens0r` (24 commits), `Raghavapriyan Saravanapriyan` (2 PR merges: `c43d16a`, `b43768c`) |
 | Codebase | Python ≥3.11, `hatchling` + `uv`; RDKit, NumPy/SciPy/NetworkX, PyTorch, XGBoost, pandas/pyarrow, matplotlib |
 | Headline deliverable | `molwarp.measure` (12 2D/3D tokenization-distortion metrics), 13 tokenizers, a RoPE/ALiBi/NoPE × causal/MLM Transformer, iso-FLOPs harness, QM9/ZINC250k/macrocycle dataset builder, Stage-2 failure diagnostics, and GPU run automation |
-| Audit output | `C:\OpenCodeProjects\commit_history_review.md` |
+| Audit output | `docs/commit_history_review.md` (in this repository) |
+| Snapshot | `264bb1a` (audit scope). Current `main` at this revision: `7f67b3d` |
 
 ### Chronological Evolution Table
 
-| # | Hash | Date (UTC) | Folder Path | Impact Level | 1-Line Summary |
+| # | Hash | Date (+0530) | Folder Path | Impact Level | 1-Line Summary |
 |---|------|------------|-------------|--------------|----------------|
 | 1 | `1b4bb4f` | 2026-12-08 | `/` | Refactor/Housekeeping | Initial README + MIT license; clone URL points to a different owner. |
 | 2 | `78dfaba` | 2026-12-08 | `/` | Refactor/Housekeeping | Fix clone URL to `1ens0r/molwarp`. |
@@ -36,11 +46,11 @@
 | 10 | `40c9338` | 2026-12-09 | `src/molwarp/`, `tests/` | Major Milestone | Merges OpenSMILES glyph vocab, 13 baseline tokenizers, Track-A candidate. |
 | 11 | `1bef184` | 2026-12-09 | `src/molwarp/models/`, `experiments/`, `autoresearch/` | Major Milestone | Merges Transformer, XGBoost, FLOPs accountant, trainer, GPU suite. |
 | 12 | `b0e6f9e` | 2026-12-09 | `experiments/`, `tests/` | Feature/Method Change | Merges leakage-free split generator, CPU distortion runner, 4 figures. |
-| 13 | `e0fc4d6` | 2026-12-09 | `autoresearch/splits/`, `experiments/results|figures/` | Feature/Method Change | Commits 270-molecule frozen splits, 13-tokenizer CPU metrics, 2 figures. |
+| 13 | `e0fc4d6` | 2026-12-09 | `autoresearch/splits/`, `experiments/results\|figures/` | Feature/Method Change | Commits 270-molecule frozen splits, 13-tokenizer CPU metrics, 2 figures. |
 | 14 | `0a70479` | 2026-12-09 | `/`, all folders | Refactor/Housekeeping | Folder-level READMEs for humans/LLMs + committed `uv.lock`. |
 | 15 | `b293702` | 2026-12-09 | `experiments/`, `tests/` | Optimization | RTX 4050 6 GB defaults, Windows PS1 suite, frozen-split wiring. |
 | 16 | `8890006` | 2026-12-09 | `/` | Refactor/Housekeeping | Locks the 5-stage scientific roadmap in README. |
-| 17 | `c43d16a` | 2026-12-09 | `experiments/`, `tests/` | Major Milestone | PR #2: hard iso-FLOPs cap, mechanistic attention probe, 31-arm sweep + figs 1–4. |
+| 17 | `c43d16a` | 2026-12-09 | `experiments/`, `tests/` | Major Milestone | PR #2: hard iso-FLOPs cap, mechanistic attention probe, 30-run sweep + figs 1–4. |
 | 18 | `0a40edd` | 2026-12-09 | `/` | Refactor/Housekeeping | README records 105/105 tests and the causal-isolation rank ordering. |
 | 19 | `68fe520` | 2026-12-09 | `/` | Refactor/Housekeeping | Adds `pyarrow` for parquet Stage 1–2 artifacts. |
 | 20 | `190d292` | 2026-12-09 | `experiments/`, `tests/`, `.gitignore` | Major Milestone | Stage-1 downloader/splitter for QM9, C7H10O2, ZINC250k, macrocycles. |
@@ -397,7 +407,7 @@ Illustrates the project's process claims (parallel branch review with per-branch
   - `boltzmann_3d_distortion` is identical for `Canonical`, `Safe` and `BaseMolWarp` because their token sequences are byte-identical (Safe = glyph tokens; Base = canonical glyphs), confirming the SAFE baseline is not a distinct representation.
   - `BaseMolWarpTokenizer` in the results table is the abstract base class discovered by the runner (see #12).
   - The corpus is a curated 270-molecule set, not QM9: "frozen Bemis–Murcko splits" in the commit message overstates the scale.
-  - Latency is reported per tokenizer (`Selfies 0.547 ms/mol`, others 0.048–0.266), so the `<2.0 ms/mol` ceiling is not binding yet.
+  - Latency is reported per tokenizer: 0.048 ms/mol (AtomInSmiles) up to 0.547 ms/mol (SELFIES); among the fixed-vocab SMILES arms the range is 0.048–0.370 (Spectral 0.3695, RCM 0.3594). The `<2.0 ms/mol` ceiling is not binding yet.
 - **Research Paper Relevance:** This commit contains the first quantitative answer to the paper's core question, and the answer is *negative for the reordering family*: canonical SMILES already has the lowest measured distortion among SMILES-based layouts. Fig. 1 and this CSV are directly usable as evidence, provided the narrative distinguishes "distortion predicts error" from "RCM reduces distortion".
 
 ---
@@ -483,7 +493,7 @@ Provides the project's own framing of contribution order (datasets → diagnosis
 - **Impact Level:** `Major Milestone`
 
 #### Files Changed
-- `Added:` `experiments/aggregate_results.py` (160), `experiments/mechanistic_probe.py` (354); 20 `causal_lm__*` JSON metrics, 10 `qm9_intensive__*` JSON metrics, `classical_xgb.json`, `suite_summary.csv`, `causal_isolation.csv`, `pe_mask_ablation.csv`, `mechanistic_pe_mask.{json,csv}`, `mechanistic_probe_runs.csv`; figures `fig2`, `fig3`; `tests` additions (+203)
+- `Added:` `experiments/aggregate_results.py` (160), `experiments/mechanistic_probe.py` (354); 20 `causal_lm__*` JSON metrics, 9 `qm9_intensive__*` JSON metrics, 1 `classical_xgb.json`, `suite_summary.csv`, `causal_isolation.csv`, `pe_mask_ablation.csv`, `mechanistic_pe_mask.{json,csv}`, `mechanistic_probe_runs.csv`; figures `fig2`, `fig3`; `tests` additions (+203)
 - `Modified:` `.gitignore` (+5), `experiments/README.md`, `experiments/README_GPU_RUN.md`, `experiments/plot_results.py` (+9/−4), `experiments/run_gpu_suite.{ps1,sh}` (+79/−8, +60/−3), `experiments/train_baselines.py` (+71/−5)
 - `Deleted / Renamed:` Regenerated `fig1`/`fig4` binaries
 
@@ -502,7 +512,7 @@ Provides the project's own framing of contribution order (datasets → diagnosis
   - `train_baselines._evaluate_lm` now returns per-molecule rows for the prediction parquet, but the MLM/causal `val_bp_atom` are still reported side by side even though MLM loss is computed only over 15% masked positions (different denominators) — cross-arch comparisons remain invalid.
   - Committed suite shows `canonical` MLM `val_metric=0.654` vs causal `3.505`; this is a task-difficulty artefact, not evidence that MLM is 5× better.
   - `aggregate_results._load_runs` silently skips JSONs lacking `config.task`; if a metrics file is malformed it disappears from the summary without an error.
-- **Research Paper Relevance:** Produces the first publishable ablation (31 arms, matched `~5e12` FLOPs) and the mechanistic Fig. 3. The reported ordering — `canonical 3.505 < adversarial 3.650 < bfs 3.664 < randomized 3.922 < spectral 3.973 < rcm 4.063`, `smirk_gpe 4.238`, frozen encoder 5.322 — is the empirical core of the paper's causal-isolation story, and it simultaneously shows that the "low-distortion" reorderings are *worse* in both distortion and downstream BPB.
+- **Research Paper Relevance:** Produces the first publishable ablation (30 runs: 29 neural arms + 1 XGBoost, matched `~5e12` FLOPs) and the mechanistic Fig. 3. The reported ordering — `canonical 3.505 < adversarial 3.650 < bfs 3.664 < randomized 3.922 < spectral 3.973 < rcm 4.063`, `smirk_gpe 4.238`, frozen encoder 5.322 — is the empirical core of the paper's causal-isolation story, and it simultaneously shows that the "low-distortion" reorderings are *worse* in both distortion and downstream BPB.
 
 ---
 
@@ -519,9 +529,9 @@ Provides the project's own framing of contribution order (datasets → diagnosis
 - `Deleted / Renamed:` —
 
 #### Deep Technical Review
-- **Core Changes:** Rewrites the Done block to "Wave 1 + PR #2 … (105/105 `pytest` Passing)", lists the 31-arm `~5.0e12` FLOPs sweep, `suite_summary.csv` / `causal_isolation.csv` / `pe_mask_ablation.csv` / `mechanistic_pe_mask.csv`, the mechanistic probe, all four figures, and the causal-isolation rank ordering. In Progress moves to Stage 1–3.
+- **Core Changes:** Rewrites the Done block to "Wave 1 + PR #2 … (105/105 `pytest` Passing)", lists the 30-run `~5.0e12` FLOPs sweep, `suite_summary.csv` / `causal_isolation.csv` / `pe_mask_ablation.csv` / `mechanistic_pe_mask.csv`, the mechanistic probe, all four figures, and the causal-isolation rank ordering. In Progress moves to Stage 1–3.
 - **Parameters / Dependencies / Interfaces:** None.
-- **Code Review Observations:** The "31-arm" count matches `suite_summary.csv` (31 rows including 4 `classical_xgb` rows), but only 21 are Transformer arms and 10 are QM9 regression arms; calling it a "31-arm iso-FLOPs sweep" conflates neural and XGBoost runs (XGBoost has `total_flops=0`). Test count 105/105 is plausible but unverifiable from `main` alone (no CI log committed).
+- **Code Review Observations:** The committed `suite_summary.csv` has **30 data rows** — 20 `causal_lm`, 9 `qm9_intensive`, and 1 `classical_xgb` — not 31 rows with 4 XGBoost runs. Calling it a "31-arm iso-FLOPs sweep" conflates neural and XGBoost runs (XGBoost has `total_flops=0`) and miscounts the QM9 arms. Test count 105/105 is plausible but unverifiable from `main` alone (no CI log committed).
 
 #### Relevance to Research Paper
 Freezes the paper-facing summary of the first ablation. The arm-count wording and the XGBoost/FLOPs conflation should be corrected in the manuscript.
@@ -574,7 +584,7 @@ Minor but necessary for the reproducibility chain: every Stage-1/2 artifact is p
 - **Code Review Observations:**
   - Strong provenance design: locked test isolation + SHA manifest + verify-only mode is exactly what a leakage-sensitive paper needs.
   - **Broken URL:** `QM9_UNCHARACTERIZED_URL = "https://springernature.figshare.com/ndownloader/files/3195404"` is not a valid download endpoint; fixed in #25 to `https://ndownloader.figshare.com/files/3195404`. Until then the 3,054-molecule exclusion filter could not be fetched online.
-  - `_synthetic_targets` generates QM9-shaped targets deterministically for offline mode; if a user mistakes an offline build for real data, every downstream metric is meaningless. The `data_is_synthetic` provenance flag is only added in #22, so between #20 and #22 this risk was unmarked.
+  - `_synthetic_targets` generates QM9-shaped targets deterministically for offline mode; if a user mistakes an offline build for real data, every downstream metric is meaningless. The `data_is_synthetic` provenance flag already existed at #11 (`1bef184`), so runs were labelled; what #22 added was the `--require-real-data` enforcement guard that *fails* a run instead of merely annotating it.
   - `MurckoScaffold.MakeScaffoldGeneric` was called without a `try/except`; RDKit can raise on unusual scaffolds, which aborted the C7H10O2 split. Fixed in #25.
   - The C7H10O2 invariant is enforced with `assert_formula(..., "C7H10O2")`, a good hard check, but it is only exercised in the test suite / dataset build, not at training time.
   - `random_train_val_test` exists for "standard QM9 comparisons", which is explicitly permitted by the project invariants; the paper must label which runs use it (`qm9_standard`) versus the scaffold split (`qm9_scaffold`).
@@ -703,14 +713,14 @@ Useful as the project's own milestone statement, but the paper must not treat th
 - **Impact Level:** `Major Milestone`
 
 #### Files Changed
-- `Added:` 32 real Stage-2 `metrics_*__s0.json` arms, 3 `qm9_c7h10o2__classical_xgb__s{0,1,2}.json`, 84 `preds_*.parquet` (20-column schema), `*.DONE.json` markers, `experiments/results/stage2/*` (`metrics_manifest.csv`, `partial_correlations.csv`, `topology_stratified.csv`, `ring_span_bins.csv`, `qm9_intensive_vs_extensive.csv`, `c7h10o2_isomer_breakdown.csv`, `mechanistic_slopes.csv`, `causal_isolation_report.csv`, `worst_failure_cases.{json,md}`, `stage2_predictions_with_features.parquet`, `stage3_autoresearch_input.parquet`, `stage2_summary.md`), figures `fig2`, `fig5`–`fig8`
+- `Added:` 32 real Stage-2 `metrics_*__s0.json` arms, 3 `qm9_c7h10o2__classical_xgb__s{0,1,2}.json`, **39** `preds_*.parquet` files (35 real + 4 smoke; 41 parquet files in total including the two Stage-2 feature matrices), `*.DONE.json` markers, `experiments/results/stage2/*` (`metrics_manifest.csv`, `partial_correlations.csv`, `topology_stratified.csv`, `ring_span_bins.csv`, `qm9_intensive_vs_extensive.csv`, `c7h10o2_isomer_breakdown.csv`, `mechanistic_slopes.csv`, `causal_isolation_report.csv`, `worst_failure_cases.{json,md}`, `stage2_predictions_with_features.parquet`, `stage3_autoresearch_input.parquet`, `stage2_summary.md`), figures `fig2`, `fig5`–`fig8`
 - `Modified:` `experiments/download_datasets.py` (+9/−4), `experiments/results/causal_isolation.csv` (11/10), `pe_mask_ablation.csv` (21/20), `suite_summary.csv` (70/31)
 - `Deleted / Renamed:` —
 
 #### Deep Technical Review
 - **Core Changes:**
   - **Code fix (only 9 net lines):** `QM9_UNCHARACTERIZED_URL` corrected to `https://ndownloader.figshare.com/files/3195404`; `murcko_scaffold(generic=True)` now wraps `MakeScaffoldGeneric` in `try/except` and falls back to the non-generic scaffold.
-  - **Real-data results:** 32 `10m` Transformer arms on `qm9_c7h10o2` + `qm9_scaffold` × `{canonical, rcm, randomized, adversarial}` × `{rope, nope}` × `{causal, mlm}` at `~5.0e12` iso-FLOPs, plus 3 XGBoost seeds. Reported properties: `0.39%` spread, `0%` truncation, `peak_vram_mb ≤ 280.9 MB`, `data_is_synthetic=False`, 844,718 prediction rows over 13,000 unique molecules.
+  - **Real-data results:** 32 `10m` Transformer arms on `qm9_c7h10o2` + `qm9_scaffold` × `{canonical, rcm, randomized, adversarial}` × `{rope, nope}` × `{causal, mlm}` at `~5.0e12` iso-FLOPs, plus 3 XGBoost seeds. Reported properties: `0%` truncation, `peak_vram_mb ≤ 280.9 MB`, `data_is_synthetic=False`, 844,718 prediction rows over 13,000 unique molecules. The README states a `0.39%` FLOPs spread; recomputing from the 32 committed neural `metrics_*__s0.json` files gives a min–max range of **0.561%** (CV **0.175%**), so the README figure should be treated as rounded/approximate rather than exact.
   - **Stage-2 artifacts regenerated** from those predictions, including the handoff matrix for Stage-3 metric search.
 - **Parameters / Dependencies / Interfaces:** `s0` seed for neural arms, seeds `0/1/2` for XGBoost; prediction schema unchanged (20 columns); Stage-2 controls in the shipped report = `seq_len|fertility|n_heavy_atoms` (XGBoost control still missing).
 - **Code Review Observations:**
@@ -737,9 +747,9 @@ Useful as the project's own milestone statement, but the paper must not treat th
 - `Deleted / Renamed:` —
 
 #### Deep Technical Review
-- **Core Changes:** Records PR #3: 32 real `10m` arms + 3 XGBoost seeds, `~5.0e12` iso-FLOPs, 0.39% spread, 0% truncation, `peak_vram_mb ≤ 280.9 MB`, `data_is_synthetic=False`, 844,718 prediction rows over 13,000 molecules; regenerated Stage-2 artifacts and figs 2/5–8; downloader hardening. Moves "In Progress" to "Stage 2 Diagnosis Polish → Stage 3 Metric Autoresearch", explicitly listing: remove 16 `*smoke__*` files, fix the XGBoost `excess_transformer_error` join, and compute per-target z-standardised partial correlations.
+- **Core Changes:** Records PR #3: 32 real `10m` arms + 3 XGBoost seeds, `~5.0e12` iso-FLOPs, `0%` truncation, `peak_vram_mb ≤ 280.9 MB`, `data_is_synthetic=False`, 844,718 prediction rows over 13,000 molecules; regenerated Stage-2 artifacts and figs 2/5–8; downloader hardening. The README's `0.39%` spread is approximate: the 32 committed neural arms span 0.561% (CV 0.175%). Moves "In Progress" to "Stage 2 Diagnosis Polish → Stage 3 Metric Autoresearch", explicitly listing: remove 16 `*smoke__*` files, fix the XGBoost `excess_transformer_error` join, and compute per-target z-standardised partial correlations.
 - **Parameters / Dependencies / Interfaces:** None.
-- **Code Review Observations:** This is the most honest status entry in the repository: it names three concrete defects in its own analysis pipeline. Those defects are exactly the ones that undermine the paper's current causal claims, and they remain unfixed at `HEAD`.
+- **Code Review Observations:** This is the most honest status entry in the repository: it names three concrete defects in its own analysis pipeline. Those defects are exactly the ones that undermine the paper's causal claims *in the audited snapshot*; they were subsequently addressed by `7bac1c1` / `91cb2db` after this audit, so any manuscript must re-run the analysis rather than cite the `264bb1a` tables.
 
 #### Relevance to Research Paper
 Read this commit as the project's own limitations section: the Stage-3 metric search has not started, the confounds are known, and the excess-error comparison is broken. The manuscript must not present the Stage-2 correlations as confirmatory until these three items are resolved.
@@ -757,7 +767,7 @@ The repo starts as a README + license, then within 90 minutes gains an agent-orc
 Four merge commits land the package in one minute: `molwarp.measure` (12 metrics + alignment + conformer ensembles), the 165-glyph OpenSMILES vocabulary with 13 tokenizers, the Transformer/XGBoost/FLOPs/trainer stack, and the split/CPU-runner/plot stack. This is followed by the first frozen splits and first empirical table (`e0fc4d6`) and folder-level documentation plus a lockfile (`0a70479`). At the end of this phase the project can, on CPU, measure distortion and train small models; it cannot yet guarantee matched compute or run on a 6 GB GPU.
 
 **Phase C — Compute hardening and first full ablation (`b293702` → `68fe520`).**
-The suite is retuned for an RTX 4050 laptop, a Windows driver is added, frozen splits are wired directly into training, and the iso-FLOPs stop is converted from a post-hoc threshold to a hard pre-step cap (`c43d16a`, PR #2). The same PR adds the mechanistic attention-vs-graph-distance probe, the aggregation step that makes Fig. 2 possible, and the first 31-arm CUDA result set with figs 1–4. This is the engineering high point of the repository.
+The suite is retuned for an RTX 4050 laptop, a Windows driver is added, frozen splits are wired directly into training, and the iso-FLOPs stop is converted from a post-hoc threshold to a hard pre-step cap (`c43d16a`, PR #2). The same PR adds the mechanistic attention-vs-graph-distance probe, the aggregation step that makes Fig. 2 possible, and the first 30-run CUDA result set with figs 1–4. This is the engineering high point of the repository.
 
 **Phase D — Real data, diagnosis, and negative results (`190d292` → `264bb1a`).**
 Stage 1 adds a deterministic, resumable, SHA-locked dataset builder for QM9 / C7H10O2 / ZINC250k / macrocycles (`190d292`); Stage 2 adds the 20-column prediction schema and confound-controlled diagnostics (`8f24514`); a GPU pack adds AMP, gradient accumulation, resume, preflight, and an operator runbook (`3ec64dd`); integration fixes correct QM9 split resolution and the smoke path (`48ebfb8`). PR #3 then lands 13,000-molecule, 844k-row results (`b43768c`) whose diagnosis is, at best, null and, at worst, contrary to the hypothesis for 3D distortion. The final commit (`264bb1a`) openly lists the three fixes needed before Stage 3.
@@ -773,23 +783,23 @@ Stage 1 adds a deterministic, resumable, SHA-locked dataset builder for QM9 / C7
 7. **Real datasets with locked test isolation** — `190d292`. SHA-256 manifest, `data/locked_test/`, verify-only mode, canonical + InChIKey + connectivity-block dedup, scaffold-group splits.
 8. **Per-molecule prediction contract** — `8f24514`. The 20-column schema is the right interface between training, diagnosis, and autoresearch; it enables the 844k-row analysis in PR #3.
 9. **6 GB robustness** — `3ec64dd`. AMP, effective batch, truncation guard, DONE/resume, preflight. Necessary for the actual hardware and honestly documented.
-10. **Metric-objective pivot deferred, not executed** — `8890006`/`264bb1a`. The project explicitly plans to replace the heuristic 0.45/0.25/0.30 objective with a learned functional 𝒲, but `HEAD` still uses the heuristic. The paper must present 𝒲 as future work.
+10. **Metric-objective pivot deferred, not executed** — `8890006`/`264bb1a`. The project explicitly plans to replace the heuristic 0.45/0.25/0.30 objective with a learned functional 𝒲. At the audited snapshot `main` still used the heuristic; `4a63c01` / `677d7a4` / `57b06b1` later froze a learned W* functional. In the audited range this must be presented as future work.
 
 ### 3. Recurring issues, unresolved limitations, and message/code discrepancies
 
-1. **`tests/invariants/` never exists on `main`.** It is referenced by `AGENTS.md`, `GEMINI.md`, both `autoresearch/eval_track_*.py`, `audit_branch.py`, the Track-A/B programs, and the README To Do — but `git ls-tree main` shows no such directory. Both evaluators therefore fail closed (`FAIL-CLOSED: No test_*.py files found`), which makes the advertised Track A/B autoresearch loops **non-functional as shipped**. This is the single largest gap between the project's stated contract and its code.
-2. **The "low-distortion ordering" hypothesis is not supported by the project's own metric.** In `experiments/results/cpu_distortion_baselines.csv`, canonical DFS has `val_metric=0.40305` while RCM (the Track-A starting point) is `0.43821`, Spectral `0.43752`, BFS `0.42140`, Randomized `0.43707`. In the 31-arm GPU sweep, canonical also has the best causal-LM BPB (3.505) and RCM the worst among fixed-vocab arms (4.063). So "lower distortion ⇒ lower BPB" is internally consistent, but the *proposed intervention* (RCM/Spectral/MinLA reordering) increases the very distortion it is meant to reduce. Possible causes: `RenumberAtoms` + `MolToSmiles(canonical=False)` does not realise the intended traversal order in the emitted string; ring-closure digits dominate the span; or the metric rewards canonical DFS by construction. This needs a dedicated ablation (measure realised atom order vs requested order) before any method claim.
+1. **`tests/invariants/` is still absent from `main`.** It is referenced by `AGENTS.md`, `GEMINI.md`, both `autoresearch/eval_track_*.py`, `audit_branch.py`, the Track-A/B programs, and the README To Do — but even at the current tip (`7f67b3d`) `git ls-tree main` shows no such directory. At the audited snapshot (`264bb1a`) **both** evaluators failed closed (`FAIL-CLOSED: No test_*.py files found`), making the advertised Track A/B loops non-functional. Since `677d7a4` / `57b06b1`, `eval_track_a.py` falls back to a frozen set of existing test files, so Track A can run; `eval_track_b.py` still fails closed, so Track B remains non-runnable until the invariant directory lands.
+2. **The "low-distortion ordering" hypothesis is not supported by the project's own metric.** In `experiments/results/cpu_distortion_baselines.csv`, canonical DFS has `val_metric=0.40305` while RCM (the Track-A starting point) is `0.43821`, Spectral `0.43752`, BFS `0.42140`, Randomized `0.43707`. In the 30-run GPU sweep, canonical also has the best causal-LM BPB (3.505) and RCM the worst among fixed-vocab arms (4.063). So "lower distortion ⇒ lower BPB" is internally consistent, but the *proposed intervention* (RCM/Spectral/MinLA reordering) increases the very distortion it is meant to reduce. Possible causes: `RenumberAtoms` + `MolToSmiles(canonical=False)` does not realise the intended traversal order in the emitted string; ring-closure digits dominate the span; or the metric rewards canonical DFS by construction. This needs a dedicated ablation (measure realised atom order vs requested order) before any method claim.
 3. **Baseline fidelity.** `SPE`, `APE`, `Smirk-GPE`, and `SAFE` are glyph-BPE / dot-split reimplementations trained on a 31-molecule hard-coded corpus, not the published algorithms. `SafeTokenizer` produces byte-identical tokens to canonical SMILES on the test set (confirmed by identical metrics). The paper must either swap in official implementations or relabel these arms.
-4. **Stage-2 evidence is near-null and confounded.** The largest partial correlation is 0.022 with partial R²≈0.0005; `boltzmann_3d_distortion` is negative; the XGBoost control join failed (empty `excess_transformer_error`, only three controls); `abs_error` pools heterogeneous target scales; and only `canonical` has `mean_bits_per_heavy_atom` populated in `causal_isolation_report.csv`. PR #3's own follow-up commit names exactly these defects.
+4. **Stage-2 evidence is near-null and confounded *in the audited snapshot*.** At `264bb1a` the largest partial correlation was 0.022 with partial R²≈0.0005; `boltzmann_3d_distortion` was negative; the XGBoost control join failed (empty `excess_transformer_error`, only three controls); `abs_error` pooled heterogeneous target scales; and only `canonical` had `mean_bits_per_heavy_atom` populated in `causal_isolation_report.csv`. PR #3's own follow-up commit names exactly these defects, and `7bac1c1` / `91cb2db` subsequently fixed the join, added per-target z-standardisation, and removed the smoke artifacts. The near-null result must therefore be re-derived from current `main` before citation, but it remains the correct description of the audited evidence.
 5. **Silent-failure patterns that can reward-hack the objective.** `measure._clip01` maps non-finite values to `0.0` (best possible distortion); `compute_distortion` swallows 3D failures and returns `boltzmann_3d_distortion=0.0`; `_selfies_token_indices` uniformly distributes atoms on a count mismatch; `TokenCodec` falls back to a local glyph tokenizer if the package import fails. None of these are surfaced as run-level invalidity flags in the metrics JSON.
-6. **Metric/interface drift.** `compute_distortion` documents and accepts `conformer_cache` but discards it; the composite weights `0.45/0.25/0.30` are duplicated in `eval_track_a.py`, `run_cpu_distortion_baselines.py`, and `docs/MATH_SPEC.md`; `ring_closure_jump_*` exists only in `diagnose_failures.py` and is unnormalised, while `ring_closure_stretch` in `measure.py` is normalised.
+6. **Metric/interface drift (partly historical).** At the snapshot, `compute_distortion` documented and accepted `conformer_cache` but discarded it; this was fixed after the audit by `677d7a4` (the cache is now threaded through). The legacy composite weights `0.45/0.25/0.30` are still duplicated in `eval_track_a.py`, `run_cpu_distortion_baselines.py`, and `docs/MATH_SPEC.md`, where the newer W* functional was added alongside them rather than replacing them. `ring_closure_jump_*` exists only in `diagnose_failures.py` and is unnormalised, while `ring_closure_stretch` in `measure.py` is normalised.
 7. **Metric comparability across architectures.** `val_bp_atom` for MLM is computed over 15% masked positions while causal LM scores every next token; the suite reports them side by side (e.g. MLM 0.654 vs causal 3.505). Cross-arch BPB comparisons are invalid without a common denominator.
 8. **Process/status inconsistencies.** `c7aca11` declares four branches merged at 10:50 while the merges occur at 10:57. README test counts (86 → 105 → 144) are not CI-verified; there is no CI configuration in the repo. The progress board is LLM-authored prose, so it is not a reliable audit source.
-9. **Artifact hygiene.** Smoke runs write `smoke__*` metrics, predictions, and DONE markers into the same `experiments/results/` directory as real runs; 16 such files are committed and flagged for removal in `264bb1a`. `DONE.json` resume keys on filename, not config/data hash, so changing `--targets` can silently reuse stale outputs.
+9. **Artifact hygiene.** Smoke runs wrote `smoke__*` metrics, predictions, and DONE markers into the same `experiments/results/` directory as real runs; 16 such files were committed at the snapshot and flagged for removal in `264bb1a` (they were subsequently removed by `7bac1c1`). `DONE.json` resume keys on filename, not config/data hash, so changing `--targets` can silently reuse stale outputs.
 10. **Message vs. code discrepancies.**
     - `c7aca11` claims merged work before the merges exist.
     - `e0fc4d6` says "frozen Bemis-Murcko splits" but only 270 curated molecules (204/66), not QM9.
-    - `c43d16a`'s title is only a PR merge; its actual content is the iso-FLOPs cap + mechanistic probe + 31-arm sweep.
+    - `c43d16a`'s title is only a PR merge; its actual content is the iso-FLOPs cap + mechanistic probe + 30-run sweep.
     - `b43768c`'s title suggests a dataset-build fix; it is a 178-file real-results drop.
     - `3ec64dd`'s "preflight" is a synthetic stress test, not a real-config VRAM guarantee.
 11. **Configuration/documentation gaps.** `uv.lock` pins the default CPU Torch wheel; GPU users must override with cu124 and run `--no-sync`, which is easy to get wrong. The runbook documents this, but the lockfile cannot reproduce the GPU environment by itself.
@@ -800,4 +810,4 @@ Stage 1 adds a deterministic, resumable, SHA-locked dataset builder for QM9 / C7
 - **Not verified dynamically:** tests were **not executed** because neither `rdkit` nor `uv` is installed in the audit environment (`python -c "import rdkit"` → `ModuleNotFoundError`; `uv --version` → command not found). All statements about test counts, numerical reproduction, and runtime behaviour are based on committed artifacts and source reading, not on re-execution.
 - **Not inspected:** side/worker branches, PR branch commits, and GitHub issue/CI metadata — per the strict `main`-only rule.
 - **Cleanup:** the fresh single-branch audit clone and the temporary per-commit patch dumps were removed after the report was assembled; only this Markdown file is retained.
-
+- **Revision 2 (review response):** escaped the table pipe in row 13, switched the output path to the in-repo `docs/commit_history_review.md`, added the snapshot banner and current-`main` reconciliation, corrected the latency range (0.048–0.547 overall; 0.048–0.370 fixed-vocab), the 30-row `suite_summary.csv` counts (20 causal / 9 QM9 / 1 XGBoost), the `data_is_synthetic` provenance date, the 39 `preds_*.parquet` count, and the measured 32-arm FLOPs spread (0.561% range, 0.175% CV), and re-qualified the "at `HEAD`" statements as snapshot-scoped.
