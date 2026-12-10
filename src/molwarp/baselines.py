@@ -11,7 +11,9 @@ input first, compute a heavy-atom permutation, apply it with
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .opensmiles import (
@@ -29,38 +31,140 @@ from .opensmiles import (
 from .tokenizer import MolWarpTokenizer
 
 _DEFAULT_BPE_CORPUS: Tuple[str, ...] = (
+    # alkanes / small building blocks
     "CCO",
     "CC(=O)O",
-    "c1ccccc1",
     "CC(C)C",
     "CCN(CC)CC",
-    "O=C(O)c1ccccc1O",
-    "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
-    "CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O",
-    "COc1ccc2[nH]cc(CCNC(C)=O)c2c1",
+    "CCOC(=O)C",
+    "CC#N",
+    "ClCCl",
+    "CCCCO",
+    "CC(C)(C)O",
+    "CC(C)CO",
     "C1CCCCC1",
     "C1CC2CCC1CC2",
-    "C[C@H](N)C(=O)O",
-    "C/C=C/C",
-    "C/C=C\\C",
-    "ClCCl",
-    "Brc1ccccc1",
-    "[NH4+]",
-    "CC(=O)[O-]",
-    "[13CH4]",
-    "N[C@@H](Cc1ccccc1)C(=O)O",
-    "O=C(N)c1ccccc1",
-    "CCOC(=O)C",
+    "C1COCCO1",
+    "C1CC1",
+    "C1CCC1",
+    "C1CCCC1",
+    # aromatics / heteroaromatics
+    "c1ccccc1",
     "c1ccncc1",
     "c1cc[nH]c1",
-    "O=S(=O)(N)c1ccccc1",
-    "CC#N",
-    "C1=CC2=CC=CC=C2C=C1",
+    "c1ccc2ccccc2c1",
+    "c1ccc2[nH]ccc2c1",
+    "c1ccc2ncccc2c1",
+    "c1ccc(cc1)-c1ccccc1",
+    "c1ccc2c(c1)ccc1ccccc12",
+    "c1ccc2ccc3cccc4ccc(c1)c2c34",
+    "Brc1ccccc1",
     "FC(F)(F)c1ccccc1",
-    "C1COCCO1",
+    "O=C(N)c1ccccc1",
+    "O=C(O)c1ccccc1O",
+    "O=C(O)c1ccccc1C(=O)O",
+    "O=C(O)c1ccc(N)cc1",
+    "CC(=O)c1ccccc1O",
     "CC(=O)Nc1ccc(O)cc1",
+    "CC(C)(C)c1ccc(O)cc1",
+    "COc1cc(CC=C)ccc1O",
+    "CCOC(=O)c1ccc(N)cc1",
+    "N#Cc1ccc(Br)cc1",
+    # carboxylic acids / amino acids / stereochemistry
+    "C[C@H](N)C(=O)O",
+    "C[C@@H](O)[C@H](N)C",
+    "N[C@@H](Cc1ccccc1)C(=O)O",
+    "CC(C)C[C@H](N)C(=O)O",
+    "C[C@@H](O)[C@@H](N)c1ccccc1",
+    "CC(=O)N[C@@H](C)c1ccccc1",
+    "C[C@H](O)[C@@H](N)C",
+    # E/Z alkenes
+    "C/C=C/C",
+    "C/C=C\\C",
+    "C/C=C(/C)CC",
+    # charge / isotope / salt forms
+    "[NH4+]",
+    "CC(=O)[O-]",
     "C[N+](C)(C)C",
+    "C[N+](C)(C)CC(=O)[O-]",
+    "[13CH4]",
+    "[2H]O[2H]",
+    "[13C@@H](N)O",
+    "[Na+].[O-]C(=O)C",
+    "Cl[Pt](Cl)(N)N",
+    "[Fe+2].[Cl-].[Cl-]",
+    # drug-like scaffolds / functional groups
+    "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+    "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+    "CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O",
+    "COc1ccc2[nH]cc(CCNC(C)=O)c2c1",
+    "CC(=O)Oc1ccccc1C(=O)O",
+    "O=C(O)c1ccccc1OC(C)=O",
+    "CC(=O)N1CCN(CC1)c1ccccc1",
+    "C1CN(CCN1)C(=O)c1ccccc1",
+    "CN(C)CCCN1c2ccccc2Sc2ccccc21",
+    "CN1CCC[C@H]1c1cccnc1",
+    "CCn1cc(C(=O)O)c(=O)c2ccccc21",
+    "CC1=C(C(=O)N(N1)c1ccccc1)C",
+    "O=C(O)CCc1c[nH]c2ccccc12",
+    "O=S(=O)(N)c1ccccc1",
+    "CC1=CC=C(C=C1)S(=O)(=O)N",
+    "FC(F)(F)C(=O)Nc1ccccc1",
+    "CCOC(=O)C1=CC=CN=C1",
+    "CC1=C(CCO)SC(=N1)N",
+    "CN(C)C(=N)NC(=N)N",
+    "OCC(O)C(O)C(O)C(O)C=O",
+    "C1=CC=C(C=C1)C=O",
+    # polycycles / macrocycle
+    "C1CC2CCC1C2",
+    "C12C3C4C1C5C2C3C45",
+    "C1CCC2(CC1)CCCC2",
+    "C1CCCCCCCCCCCCCCCCC1",
 )
+
+
+def _track_b_train_path() -> Path:
+    """Locate the frozen Track B training split (never val/test)."""
+
+    return Path(__file__).resolve().parents[2] / "autoresearch" / "splits" / "track_b_train.jsonl"
+
+
+def _load_track_b_train_corpus() -> List[str]:
+    """Load canonical SMILES from ``track_b_train.jsonl`` (train only).
+
+    Missing or unreadable files are treated as empty so tokenizers always
+    construct deterministically without touching validation/test data.
+    """
+
+    path = _track_b_train_path()
+    if not path.exists():
+        return []
+    smiles: List[str] = []
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                text = line.strip()
+                if not text:
+                    continue
+                record = json.loads(text)
+                candidate = record.get("canonical_smiles") or record.get("smiles")
+                if candidate:
+                    smiles.append(candidate)
+    except (OSError, ValueError):
+        return []
+    return smiles
+
+
+def _default_bpe_corpus() -> List[str]:
+    """Built-in diverse corpus merged with the zero-leakage Track B train split."""
+
+    seen: set = set()
+    corpus: List[str] = []
+    for smiles in list(_DEFAULT_BPE_CORPUS) + _load_track_b_train_corpus():
+        if smiles and smiles not in seen:
+            seen.add(smiles)
+            corpus.append(smiles)
+    return corpus
 
 
 class _OrderedSmilesTokenizer(BaseMolWarpTokenizer):
@@ -141,8 +245,24 @@ class RandomizedSmilesTokenizer(_OrderedSmilesTokenizer):
         return self._finalize_tokens(self._lex(out_smi))
 
 
+_SMIRK_DELIMITERS = frozenset({"(", ")", "."})
+_APE_SYNTAX_CHARS = frozenset("()[]=#$-+/\\@.%0123456789:")
+
+
+def _has_atom_content(token: str) -> bool:
+    """True when a token carries at least one element/aromatic glyph."""
+
+    return any(ch.isalpha() for ch in token)
+
+
 class _BPETokenizer(BaseMolWarpTokenizer):
-    """Deterministic glyph-initialized BPE over SMILES."""
+    """Deterministic glyph-initialized BPE over SMILES.
+
+    The base trainer implements standard frequency-ranked pair merges.  Where
+    Spe/Ape/Smirk diverge is in the ``_merge_allowed``/``_merge_score`` hooks,
+    which encode the chemically meaningful constraints of each baseline while
+    keeping training fully deterministic.
+    """
 
     def __init__(
         self,
@@ -157,7 +277,7 @@ class _BPETokenizer(BaseMolWarpTokenizer):
         self._closed = bool(unk_tracking)
         if self._closed:
             self._add_token(self.unk_token)
-        training = list(corpus) if corpus is not None else list(_DEFAULT_BPE_CORPUS)
+        training = list(corpus) if corpus is not None else _default_bpe_corpus()
         self._merges = self._train_bpe(training)
 
     @staticmethod
@@ -173,9 +293,19 @@ class _BPETokenizer(BaseMolWarpTokenizer):
                 i += 1
         return out
 
+    def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
+        """Whether a candidate glyph pair may become a BPE merge."""
+
+        return True
+
+    def _merge_score(self, pair: Tuple[str, str], new_token: str, count: int) -> float:
+        """Ranking score for an allowed merge; higher wins."""
+
+        return float(count)
+
     def _train_bpe(self, corpus: Sequence[str]) -> Dict[Tuple[str, str], int]:
         limit = max(self.vocab_limit, len(self._tokens))
-        sequences = [self._glyph_lex(smiles) for smiles in corpus]
+        sequences = [self._glyph_lex(smiles) for smiles in corpus if smiles]
         merges: Dict[Tuple[str, str], int] = {}
         for _ in range(max(limit * 4, 64)):
             if len(self._tokens) >= limit or not sequences:
@@ -186,9 +316,22 @@ class _BPETokenizer(BaseMolWarpTokenizer):
                     counts[(a, b)] = counts.get((a, b), 0) + 1
             if not counts:
                 break
-            pair = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0]
-            if counts[pair] < 2:
+            eligible: List[Tuple[Tuple[str, str], int]] = []
+            for pair, count in counts.items():
+                if count < 2:
+                    continue
+                if not self._merge_allowed(pair, pair[0] + pair[1]):
+                    continue
+                eligible.append((pair, count))
+            if not eligible:
                 break
+            eligible.sort(
+                key=lambda pc: (
+                    -self._merge_score(pc[0], pc[0][0] + pc[0][1], pc[1]),
+                    pc[0],
+                )
+            )
+            pair = eligible[0][0]
             new_token = pair[0] + pair[1]
             merges[pair] = len(merges)
             self._add_token(new_token)
@@ -216,24 +359,50 @@ class _BPETokenizer(BaseMolWarpTokenizer):
 
 
 class SmirkGpeTokenizer(_BPETokenizer):
-    """Open-vocabulary Smirk-GPE style BPE with a <=2048 token vocabulary."""
+    """OpenSMILES grammar-constrained GPE with a <=2048 token vocabulary.
+
+    Never merges across branch/component delimiters ``(``, ``)`` or ``.`` and
+    keeps the open vocabulary so arbitrary OpenSMILES glyphs never emit ``[UNK]``.
+    """
 
     def __init__(self, vocab_limit: int = 2048) -> None:
         super().__init__(vocab_limit=vocab_limit, unk_tracking=False, name="smirk_gpe")
 
+    def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
+        return pair[0] not in _SMIRK_DELIMITERS and pair[1] not in _SMIRK_DELIMITERS
+
 
 class SpeTokenizer(_BPETokenizer):
-    """SMILES Pair Encoding baseline with explicit ``[UNK]`` rate reporting."""
+    """SMILES Pair Encoding: standard frequency merges across SMILES glyphs."""
 
     def __init__(self, vocab_limit: int = 2048) -> None:
         super().__init__(vocab_limit=vocab_limit, unk_tracking=True, name="spe")
 
 
 class ApeTokenizer(_BPETokenizer):
-    """Atom-Pair-Encoding baseline with explicit ``[UNK]`` rate reporting."""
+    """Atom-Pair Encoding prioritizing chemically meaningful merges.
+
+    Pure syntax-only pairs (``((``, ``))``, bare ring/charge digits, ...) are
+    refused; atom, bracket-atom and functional-group merges are prioritized.
+    """
 
     def __init__(self, vocab_limit: int = 2048) -> None:
         super().__init__(vocab_limit=vocab_limit, unk_tracking=True, name="ape")
+
+    def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
+        return _has_atom_content(new_token)
+
+    def _merge_score(self, pair: Tuple[str, str], new_token: str, count: int) -> float:
+        score = float(count)
+        # Bracket atoms / multi-character elements are the most chemically
+        # informative units, so let them outrank equally frequent syntax merges.
+        if "[" in new_token:
+            score *= 3.0
+        atom_letters = sum(1 for ch in new_token if ch.isalpha())
+        score *= 1.0 + 0.25 * atom_letters
+        if pair[0] in ("Cl", "Br") or pair[1] in ("Cl", "Br"):
+            score *= 1.5
+        return score
 
 
 class AtomInSmilesTokenizer(BaseMolWarpTokenizer):
@@ -319,8 +488,144 @@ class SelfiesTokenizer(BaseMolWarpTokenizer):
         return selfies_module.decoder("".join(token_list))
 
 
+_RING_LABEL_RE = re.compile(r"\[[^\]]+\]|%\((\d+)\)|%(\d{2})|(\d)")
+_DUMMY_ATTACH_RE = re.compile(r"\[(\d+)\*\]")
+_DIGIT_BRANCH_RE = re.compile(r"(?<!%)\((%\(\d+\)|\d+)\)")
+
+
+def _branch_numbers(smiles: str) -> List[int]:
+    """Return every ring-closure label used inside a SMILES string."""
+
+    labels: List[int] = []
+    for match in _RING_LABEL_RE.finditer(smiles):
+        extended, double, single = match.groups()
+        if extended is not None:
+            labels.append(int(extended))
+        elif double is not None:
+            labels.append(int(double))
+        elif single is not None:
+            labels.append(int(single))
+    return labels
+
+
+def _format_ring_closure(number: int) -> str:
+    """Format a fresh ring-closure label (unused digit / ``%NN`` / ``%(NNN)``)."""
+
+    if number < 10:
+        return str(number)
+    if number < 100:
+        return f"%{number}"
+    return f"%({number})"
+
+
 class SafeTokenizer(BaseMolWarpTokenizer):
-    """Fragment-aware SAFE-style tokenizer (dot-separated, fully bijective)."""
+    """Fragment-aware SAFE-style tokenizer (dot-separated, fully bijective).
+
+    Acyclic non-ring heavy-heavy single bonds are cleaved and the resulting
+    fragments are re-joined with ``.``.  Fresh ring-closure indices (reusing
+    unused single digits first, then ``%10``+) mark the attachment atoms so the
+    emitted string still parses back to the original connected molecule.  The
+    fragmented form is only accepted after an exact canonical isomeric SMILES
+    *and* InChIKey round-trip; otherwise the canonical SMILES is used.
+    """
+
+    def _fragmented_smiles(self, mol, canonical_smi: str) -> Optional[str]:
+        from rdkit import Chem
+        from rdkit.Chem import inchi
+
+        cut_bonds: List[int] = []
+        for bond in mol.GetBonds():
+            if bond.IsInRing():
+                continue
+            if bond.GetBondType() != Chem.BondType.SINGLE:
+                continue
+            begin = bond.GetBeginAtom()
+            end = bond.GetEndAtom()
+            if begin.GetAtomicNum() <= 1 or end.GetAtomicNum() <= 1:
+                continue
+            if begin.GetDegree() < 2 or end.GetDegree() < 2:
+                continue
+            cut_bonds.append(bond.GetIdx())
+        if not cut_bonds:
+            return None
+
+        try:
+            fragmented = Chem.FragmentOnBonds(
+                mol,
+                cut_bonds,
+                dummyLabels=[(i + 1, i + 1) for i in range(len(cut_bonds))],
+            )
+            fragments = Chem.GetMolFrags(fragmented, asMols=True, sanitizeFrags=True)
+        except Exception:
+            return None
+        if len(fragments) < 2:
+            return None
+
+        rendered: List[str] = []
+        for fragment in fragments:
+            non_dummy = [atom.GetIdx() for atom in fragment.GetAtoms() if atom.GetAtomicNum() != 0]
+            root = non_dummy[0] if non_dummy else -1
+            rendered.append(
+                Chem.MolToSmiles(
+                    fragment,
+                    isomericSmiles=True,
+                    canonical=True,
+                    rootedAtAtom=root,
+                )
+            )
+
+        used: set = set()
+        for text in rendered:
+            used.update(_branch_numbers(text))
+        attachment_labels = sorted(
+            {int(label) for text in rendered for label in _DUMMY_ATTACH_RE.findall(text)}
+        )
+        if not attachment_labels:
+            return None
+
+        assignment: Dict[int, str] = {}
+        next_label = 1
+        for label in attachment_labels:
+            while next_label in used:
+                next_label += 1
+            assignment[label] = _format_ring_closure(next_label)
+            used.add(next_label)
+            next_label += 1
+
+        parts: List[str] = []
+        for text in rendered:
+            for label, replacement in assignment.items():
+                text = text.replace(f"[{label}*]", replacement)
+            text = _DIGIT_BRANCH_RE.sub(r"\1", text)
+            parts.append(text)
+        candidate = ".".join(parts)
+        if "." not in candidate or candidate == canonical_smi:
+            return None
+
+        from rdkit import rdBase
+
+        try:
+            with rdBase.BlockLogs():
+                decoded = Chem.MolFromSmiles(candidate)
+                if decoded is None:
+                    return None
+                original_canonical = Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
+                decoded_canonical = Chem.MolToSmiles(decoded, canonical=True, isomericSmiles=True)
+                if decoded_canonical != original_canonical:
+                    return None
+                if inchi.MolToInchiKey(decoded) != inchi.MolToInchiKey(mol):
+                    return None
+        except Exception:
+            return None
+        return candidate
+
+    def _ordered_smiles(self, mol_or_smiles: MolLike) -> str:
+        from rdkit import Chem
+
+        mol = canonical_mol(mol_or_smiles)
+        canonical_smi = Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
+        fragmented = self._fragmented_smiles(mol, canonical_smi)
+        return fragmented if fragmented is not None else canonical_smi
 
     def _lex(self, smiles: str) -> List[str]:
         tokens: List[str] = []
