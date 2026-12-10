@@ -243,3 +243,24 @@ Formulating two complementary, strictly $\le 4$-parameter (ZERO hidden constants
 
 - Updated `docs/MATH_SPEC.md` with complete $\mathcal{W}^*$ specification, Lean 4 theorem references, and Stage 3 ablation table.
 - Spawning worker `w-s3-freeze` (`worker/raghav/w-s3-freeze`) to implement `molwarp_distortion_W` in `src/molwarp/measure.py`, add comprehensive mathematical-invariant unit tests in `tests/test_measure.py`, and update `autoresearch/eval_track_a.py` (plus `autoresearch/program_track_a.md`) to optimize frozen $\mathcal{W}^*$ with shared conformer caching and clean `encode + decode` timing (`< 2.0 ms/mol`).
+
+---
+
+## Phase 1, Step 1.6 Complete — Frozen $\mathcal{W}^*$ Integrated (`57b06b1`, 2026-12-10 07:25 IST)
+
+- **Worker Branch:** `worker/raghav/w-s3-freeze` (commit `677d7a4`, merged to `main` at `57b06b1`, pushed to `origin/main`).
+- **Verification:** `187 passed, 0 failed` (`tests/invariants/` strictly untouched, 27 new invariant/parity tests in `tests/test_measure.py`).
+- **Track A Stage 4 Baseline (`autoresearch/splits/track_a_val.smi`, 66 Bemis-Murcko validation molecules including macrocycles & bridged/spiro cages):**
+  - **Canonical SMILES (`CanonicalSmilesTokenizer`):** `molwarp_distortion_W = 0.436812` (`molwarp_w_2d = ...`, warm eval `2.76s`).
+  - **Starter RCM (`CandidateTokenizer` / `RcmSmilesTokenizer`):** `molwarp_distortion_W = 0.449711` (`+2.95%` worse than Canonical SMILES, `2.139 ms/mol` exceeding `< 2.0 ms/mol` ceiling — matching our Stage 0 GPU finding that naive RCM degrades over Canonical SMILES!).
+- **Pre-Stage-4 Catch (`w-s4-prep`):** Decoupled `tests/test_tokenizers.py::test_candidate_matches_rcm_and_is_order_invariant` from hardcoded `== rcm.encode(mol)` equality, replacing it with strict bijection (`InChIKey` + canonical isomeric SMILES), determinism, atom-order invariance, and 0% `[UNK]` assertions.
+
+---
+
+## Phase 2, Step 2.1 — Stage 4 Parallel Track A Tokenizer Autoresearch Swarm (Wave 1 Launched: 2026-12-10 07:29 IST)
+
+Spawned 4 concurrent DeepSeek workers (`MAX_ITERS=25` each, editing ONLY `src/molwarp/candidate_tokenizer.py`, optimizing frozen $\mathcal{W}^*$ (`LOWER IS BETTER`, target `< 0.436812`) at `< 2.0 ms/mol`, 100% `InChIKey` + canonical isomeric SMILES bijection, atom-order invariance, 0% `[UNK]`, HF API):
+- `s4-t1-minla-kl`: Exact/near-exact MinLA & cutwidth-minimizing ordering + fast 2-opt / Kernighan-Lin / simulated-annealing local refinement under `< 2.0 ms/mol`.
+- `s4-t2-3d-contact`: 3D-contact-aware & topological-distance-coupled ordering placing transannular macrocycle & intramolecular through-space contacts adjacent in 1D (plus fast topological $d_G$-based 3D folding proxy so latency stays `< 2.0 ms/mol`!).
+- `s4-t3-ring-tree`: Biconnected-component / junction-tree decomposition + optimal root selection + shortest-branch-first DFS minimizing causal ring-closure jumps and open-bracket syntax inflation.
+- `s4-t4-direct-w`: Direct $\mathcal{W}^*$-minimizing greedy frontier + multi-root beam search + lossless structural OpenSMILES encoding (0% `[UNK]`, strictly preserving stereochemistry & atom-order invariance).
