@@ -12,8 +12,10 @@
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
 #   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED, RUN_MECHANISTIC_PROBE,
-#   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
+#   ALLOW_SYNTHETIC, FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
+#
+# Every arm fails closed on synthetic targets unless ALLOW_SYNTHETIC=1.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -82,6 +84,10 @@ COMMON_ARGS=(
   --seed "$SEED"
   --output-dir "$OUT_DIR"
 )
+# Fail closed on synthetic/offline targets unless the operator opts in.
+if [[ "${ALLOW_SYNTHETIC:-0}" != "1" ]]; then
+  COMMON_ARGS+=(--require-real-data)
+fi
 
 # train_baseline <run_name> <extra train_baselines.py args...>
 train_baseline() {

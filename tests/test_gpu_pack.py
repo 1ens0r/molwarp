@@ -269,6 +269,107 @@ def test_require_real_data_fails_on_synthetic(tmp_path: Path) -> None:
         tb.main(argv)
 
 
+def _write_synthetic_target_parquet(path: Path) -> None:
+    pd = pytest.importorskip("pandas")
+    frame = pd.DataFrame(
+        {
+            "canonical_smiles": TRAIN_SMILES,
+            "gap": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "mu": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+            "is_synthetic_targets": [True] * len(TRAIN_SMILES),
+        }
+    )
+    frame.to_parquet(path, index=False)
+
+
+def test_is_synthetic_targets_parquet_fails_closed(tmp_path: Path) -> None:
+    import train_baselines as tb
+
+    train = tmp_path / "train.parquet"
+    val = tmp_path / "val.parquet"
+    _write_synthetic_target_parquet(train)
+    _write_synthetic_target_parquet(val)
+
+    smiles, targets, synth = tb.load_raw_data(
+        "qm9_intensive", train, ["gap", "mu"], "demo"
+    )
+    assert smiles and targets is not None
+    assert synth is True
+
+    out = tmp_path / "out"
+    argv = _base_args("qm9_intensive", train, val, out) + ["--require-real-data"]
+    with pytest.raises(RuntimeError, match="require-real-data"):
+        tb.main(argv)
+
+    # The explicit opt-in must override the fail-closed guard.
+    out_ok = tmp_path / "out_ok"
+    argv_ok = _base_args("qm9_intensive", train, val, out_ok) + [
+        "--require-real-data",
+        "--allow-synthetic-data",
+    ]
+    assert tb.main(argv_ok) == 0
+
+
+def test_config_hash_is_deterministic_and_config_sensitive() -> None:
+    import train_baselines as tb
+
+    base = tb.build_parser().parse_args(
+        [
+            "--task", "qm9_intensive",
+            "--tokenizer", "canonical",
+            "--pos-encoding", "rope",
+            "--arch", "causal",
+            "--targets", "gap,mu",
+            "--preset", "tiny",
+            "--iso-flops", "1e9",
+            "--seed", "3",
+            "--max-seq-len", "128",
+        ]
+    )
+    base.target_names = tb.resolve_target_names(base.task, base.targets)
+    first = tb.compute_config_hash(base, "qm9")
+    second = tb.compute_config_hash(base, "qm9")
+    assert first == second
+    assert len(first) == 64
+
+    base.max_seq_len = 256
+    assert tb.compute_config_hash(base, "qm9") != first
+    base.max_seq_len = 128
+    assert tb.compute_config_hash(base, "other_dataset") != first
+
+
+def test_done_marker_config_hash_and_resume(tmp_path: Path) -> None:
+    import train_baselines as tb
+
+    train, val = _lm_dataset(tmp_path)
+    out = tmp_path / "out"
+    argv = _base_args("causal_lm", train, val, out) + [
+        "--save-predictions",
+        "--run-name",
+        "hash_run",
+    ]
+    assert tb.main(argv) == 0
+
+    done = json.loads((out / "hash_run.DONE.json").read_text(encoding="utf-8"))
+    config_hash = done["config_hash"]
+    assert isinstance(config_hash, str) and len(config_hash) == 64
+    assert tb.resume_config_hash_matches("hash_run", out, config_hash) is True
+    assert tb.resume_config_hash_matches("hash_run", out, "0" * 64) is False
+    assert tb.resume_config_hash_matches("missing_run", out, config_hash) is False
+
+    check_argv = _base_args("causal_lm", train, val, out) + [
+        "--run-name",
+        "hash_run",
+        "--check-done",
+    ]
+    assert tb.main(check_argv) == 0
+
+    # A changed config must make the DONE marker stale (exit code 1, no reuse).
+    stale_argv = list(check_argv)
+    stale_argv[stale_argv.index("--max-seq-len") + 1] = "80"
+    assert tb.main(stale_argv) == 1
+
+
 def test_preflight_check_passes_on_cpu(tmp_path: Path) -> None:
     import preflight_check
 

@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: python-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install Python
+        run: uv python install 3.11
+      - name: Sync dependencies
+        run: uv sync
+      - name: Run test suite
+        run: uv run pytest -q
+      - name: Check for whitespace errors
+        run: git diff --check
+
+  lean4-verify:
+    name: lean4-verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Lean toolchain
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
+          echo "Using toolchain: $TOOLCHAIN"
+          elan toolchain install "$TOOLCHAIN"
+      - name: Verify MolWarpMetric.lean
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          lean MolWarpMetric.lean
+      - name: Verify zero sorryAx / zero custom axioms
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          cp MolWarpMetric.lean VerifyAxioms.lean
+          cat >> VerifyAxioms.lean <<'AXIOMS'
+          #print axioms MolWarp.molwarpW_nonneg
+          #print axioms MolWarp.molwarpW_lt_one
+          #print axioms MolWarp.molwarpW_le_one
+          #print axioms MolWarp.molwarpW_edgeless_zero
+          #print axioms MolWarp.molwarpW_path_2d_zero
+          #print axioms MolWarp.molwarpW_relabel_invariant
+          #print axioms MolWarp.molwarpW_mono_stretch
+          #print axioms MolWarp.molwarpW_strict_mono_edge_stretch
+          #print axioms MolWarp.molwarpW_strict_mono_contact_stretch
+          #print axioms MolWarp.freeEnergy_convex_decomp
+          #print axioms MolWarp.molwarpW_eq_pade_freeEnergy
+          AXIOMS
+          lean VerifyAxioms.lean | tee axioms.txt
+          python3 - <<'PY'
+          import re
+          import sys
+
+          text = open("axioms.txt", encoding="utf-8").read()
+          theorems = [
+              "molwarpW_nonneg",
+              "molwarpW_lt_one",
+              "molwarpW_le_one",
+              "molwarpW_edgeless_zero",
+              "molwarpW_path_2d_zero",
+              "molwarpW_relabel_invariant",
+              "molwarpW_mono_stretch",
+              "molwarpW_strict_mono_edge_stretch",
+              "molwarpW_strict_mono_contact_stretch",
+              "freeEnergy_convex_decomp",
+              "molwarpW_eq_pade_freeEnergy",
+          ]
+          for name in theorems:
+              if f"MolWarp.{name}" not in text:
+                  sys.exit(f"missing axiom-audit output for {name}")
+          if "sorryAx" in text:
+              sys.exit("found sorryAx in headline theorem axiom audit")
+          allowed = {"propext", "Quot.sound"}
+          for match in re.finditer(r"depends on axioms: \[([^\]]*)\]", text):
+              axioms = {item.strip() for item in match.group(1).split(",") if item.strip()}
+              unexpected = axioms - allowed
+              if unexpected:
+                  sys.exit(f"unexpected custom axioms: {sorted(unexpected)}")
+          print("Lean axiom audit OK: 11 theorems, zero sorryAx, zero custom axioms")
+          PY

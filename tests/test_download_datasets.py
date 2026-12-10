@@ -281,6 +281,81 @@ def test_c7h10o2_formula_and_isomers(offline_build) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Stereoisomer preservation / connectivity-block grouping
+# ---------------------------------------------------------------------------
+
+
+def _synthetic_qm9_record(mol_id: int, smiles: str, inchikey: str, connectivity: str) -> dict:
+    return {
+        "mol_id": mol_id,
+        "canonical_smiles": smiles,
+        "inchikey": inchikey,
+        "inchikey_connectivity": connectivity,
+    }
+
+
+def test_deduplicate_qm9_preserves_stereoisomers() -> None:
+    connectivity = "WHUUTDBJXJRKMK"
+    records = [
+        _synthetic_qm9_record(1, "C[C@H](N)C(=O)O", connectivity + "-AAAAAA-NA", connectivity),
+        _synthetic_qm9_record(2, "C[C@@H](N)C(=O)O", connectivity + "-BBBBBB-NA", connectivity),
+        # Exact duplicate of molecule 1 (same canonical SMILES AND full InChIKey).
+        _synthetic_qm9_record(3, "C[C@H](N)C(=O)O", connectivity + "-AAAAAA-NA", connectivity),
+    ]
+    unique, duplicates = dd._deduplicate_qm9(records)
+    assert duplicates == 1
+    assert len(unique) == 2
+    assert {record["canonical_smiles"] for record in unique} == {
+        "C[C@H](N)C(=O)O",
+        "C[C@@H](N)C(=O)O",
+    }
+
+
+def test_offline_stereoisomers_preserved_and_connectivity_grouped(offline_build) -> None:
+    data_dir, _config, manifest = offline_build
+    files = manifest["datasets"]["qm9"]["splits"]["scaffold"]["files"]
+    frames = {name: _split_frame(data_dir, relative) for name, relative in files.items()}
+    combined = pd.concat(frames.values(), ignore_index=True)
+
+    # Enantiomer pairs are genuinely preserved (same connectivity, distinct keys).
+    by_connectivity = combined.groupby("inchikey_connectivity")["inchikey"].nunique()
+    assert (by_connectivity > 1).sum() >= 1, "stereoisomers were silently dropped"
+
+    # No 14-char connectivity block may straddle two different splits.
+    split_by_connectivity: dict[str, set[str]] = {}
+    for split_name, frame in frames.items():
+        for connectivity in frame["inchikey_connectivity"].tolist():
+            normalized = dd._normalize_leakage_value(connectivity)
+            if normalized:
+                split_by_connectivity.setdefault(normalized, set()).add(split_name)
+    straddling = {
+        connectivity: splits
+        for connectivity, splits in split_by_connectivity.items()
+        if len(splits) > 1
+    }
+    assert not straddling, f"connectivity blocks leaked across splits: {straddling}"
+
+    assert "inchikey_connectivity" in manifest["datasets"]["qm9"]["splits"]["scaffold"][
+        "leakage_fields"
+    ]
+
+
+def test_offline_records_marked_synthetic_targets(offline_build) -> None:
+    data_dir, _config, manifest = offline_build
+    assert manifest["is_synthetic_targets"] is True
+    assert manifest["datasets"]["qm9"]["is_synthetic_targets"] is True
+    assert manifest["datasets"]["qm9_c7h10o2"]["is_synthetic_targets"] is True
+
+    frame = _split_frame(data_dir, "processed/qm9/train.parquet")
+    assert "is_synthetic_targets" in frame.columns
+    assert frame["is_synthetic_targets"].astype(bool).all()
+
+    c7 = _split_frame(data_dir, "processed/qm9_c7h10o2/train.parquet")
+    assert "is_synthetic_targets" in c7.columns
+    assert c7["is_synthetic_targets"].astype(bool).all()
+
+
+# ---------------------------------------------------------------------------
 # Zero leakage
 # ---------------------------------------------------------------------------
 

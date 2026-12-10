@@ -136,6 +136,20 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
+def _is_synthetic_flag(value: Any) -> bool:
+    """Robustly interpret an ``is_synthetic_targets`` cell (bool/int/str/NaN)."""
+    if value is None:
+        return False
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value) != 0
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        return not math.isnan(number) and number != 0.0
+    return str(value).strip().lower() in {"true", "1", "yes", "y", "t"}
+
+
 # ---------------------------------------------------------------------------
 # Task / target / compute helpers (6 GB VRAM bulletproofing)
 # ---------------------------------------------------------------------------
@@ -614,7 +628,13 @@ def load_raw_data(
                     row.append(float(val) if val not in (None, "") else 0.0)
                 targets.append(row)
         if smiles:
-            synth = False
+            # Offline-built parquet splits carry an explicit is_synthetic_targets
+            # flag; honour it so --require-real-data fails closed even when the
+            # synthetic target values happen to be non-zero.
+            synth = any(
+                _is_synthetic_flag(record.get("is_synthetic_targets", False))
+                for record in records
+            )
             if needs_targets and not any(any(v != 0.0 for v in row) for row in targets):
                 targets = [_pseudo_qm9_targets(s) for s in smiles]
                 synth = True
@@ -1424,6 +1444,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Downgrade the truncation guard to a warning.")
     p.add_argument("--require-real-data", action="store_true",
                    help="Fail loudly if the loaded data would be synthetic.")
+    p.add_argument("--allow-synthetic-data", action="store_true",
+                   help="Explicitly allow synthetic targets even when "
+                        "--require-real-data is set (fail-closed override).")
+    p.add_argument("--check-done", action="store_true",
+                   help="Compute this run's config_hash, compare it to an existing "
+                        "<run>.DONE.json, and exit 0 (match) / 1 (stale or absent) "
+                        "without training; used by resumable drivers.")
     # ---- Deliverable 2 artifacts ----
     p.add_argument("--save-predictions", action="store_true",
                    help="Write preds_<run_name>.parquet (exact 20-column schema).")
@@ -1536,6 +1563,64 @@ def _materialize_prediction_rows(args, metrics, dataset_name: str) -> list[dict[
     return rows
 
 
+CONFIG_HASH_FIELDS = (
+    "task",
+    "dataset",
+    "tokenizer",
+    "pos_encoding",
+    "arch",
+    "targets",
+    "preset",
+    "iso_flops",
+    "seed",
+    "max_seq_len",
+)
+
+
+def compute_config_hash(args, dataset_name: str) -> str:
+    """Deterministic SHA-256 over the scientific configuration of a run."""
+    target_names = getattr(args, "target_names", None)
+    if target_names is None:
+        target_names = resolve_target_names(
+            str(getattr(args, "task", "causal_lm")), getattr(args, "targets", None)
+        )
+    payload = {
+        "task": str(getattr(args, "task", "")),
+        "dataset": str(dataset_name),
+        "tokenizer": str(getattr(args, "tokenizer", "")),
+        "pos_encoding": str(getattr(args, "pos_encoding", "")),
+        "arch": str(getattr(args, "arch", "")),
+        "targets": list(target_names),
+        "preset": str(getattr(args, "preset", "")),
+        "iso_flops": getattr(args, "iso_flops", None),
+        "seed": int(getattr(args, "seed", 0)),
+        "max_seq_len": int(getattr(args, "max_seq_len", 0)),
+    }
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), default=_json_default
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _done_marker_path(output_dir: str | Path, run_name: str) -> Path:
+    return Path(output_dir) / f"{run_name}.DONE.json"
+
+
+def resume_config_hash_matches(
+    run_name: str, output_dir: str | Path, config_hash: str
+) -> bool:
+    """Return ``True`` when an existing DONE marker matches ``config_hash``."""
+    path = _done_marker_path(output_dir, run_name)
+    if not path.exists():
+        return False
+    try:
+        done = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    stored = done.get("config_hash") if isinstance(done, dict) else None
+    return bool(stored) and str(stored) == str(config_hash)
+
+
 def _write_run_artifacts(args, metrics, dataset_name: str, run_name: str, wall_sec: float):
     """Write metrics JSON, optional predictions parquet and DONE marker."""
     import torch
@@ -1574,6 +1659,7 @@ def _write_run_artifacts(args, metrics, dataset_name: str, run_name: str, wall_s
             "peak_vram_mb": float(metrics.get("peak_vram_mb", 0.0)),
             "wall_sec": float(wall_sec),
             "timestamp": metrics.get("timestamp"),
+            "config_hash": metrics.get("config_hash"),
         }
         (out_dir / f"{run_name}.DONE.json").write_text(
             json.dumps(done, indent=2, default=_json_default) + "\n", encoding="utf-8"
@@ -1609,6 +1695,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.val_path = val_path
     args.dataset_name = dataset_name
     args._explicit_truncation = explicit_truncation
+    config_hash = compute_config_hash(args, dataset_name)
+
+    if getattr(args, "check_done", False):
+        run_name = _run_name(args)
+        matches = resume_config_hash_matches(run_name, args.output_dir, config_hash)
+        return 0 if matches else 1
 
     train_s, train_t, val_s, val_t, is_synthetic = load_train_val(
         args.task,
@@ -1619,7 +1711,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         target_names=args.target_names,
         dataset_name=dataset_name,
     )
-    if args.require_real_data and is_synthetic:
+    if args.require_real_data and is_synthetic and not args.allow_synthetic_data:
         raise RuntimeError(
             "--require-real-data was set but the resolved data would be synthetic. "
             f"dataset={dataset_name!r}, data_path={data_path}. Prepare real "
@@ -1662,6 +1754,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     metrics["device"] = str(device) if device is not None else "cpu"
     metrics["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     metrics["dataset_name"] = dataset_name
+    metrics["config_hash"] = config_hash
     metrics["target_names"] = list(args.target_names)
     metrics.setdefault("amp_dtype", "none")
     metrics.setdefault("grad_accum_steps", int(resolve_grad_accum_steps(args)))

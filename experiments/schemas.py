@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+import numpy as np
 import pandas as pd
 
 __all__ = [
@@ -210,6 +211,30 @@ def validate_predictions_df(
                 raise ValueError(
                     f"Column {column!r} contains non-numeric values."
                 )
+
+    # For finite regression rows the derived error columns must be exact
+    # functions of y_true/y_pred; catches stale or hand-edited artifacts.
+    y_true = pd.to_numeric(df["y_true"], errors="coerce").to_numpy(dtype=float)
+    y_pred = pd.to_numeric(df["y_pred"], errors="coerce").to_numpy(dtype=float)
+    finite = np.isfinite(y_true) & np.isfinite(y_pred)
+    if finite.any():
+        residual = y_true[finite] - y_pred[finite]
+        abs_error = pd.to_numeric(df["abs_error"], errors="coerce").to_numpy(dtype=float)[finite]
+        sq_error = pd.to_numeric(df["sq_error"], errors="coerce").to_numpy(dtype=float)[finite]
+        if not np.allclose(
+            abs_error, np.abs(residual), rtol=1e-4, atol=1e-5, equal_nan=False
+        ):
+            raise ValueError(
+                "Column 'abs_error' must equal |y_true - y_pred| "
+                "(atol=1e-5, rtol=1e-4) for finite regression rows."
+            )
+        if not np.allclose(
+            sq_error, residual**2, rtol=1e-3, atol=1e-4, equal_nan=False
+        ):
+            raise ValueError(
+                "Column 'sq_error' must equal (y_true - y_pred)**2 "
+                "(atol=1e-4, rtol=1e-3) for finite regression rows."
+            )
 
     return df
 

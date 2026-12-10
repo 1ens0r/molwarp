@@ -11,8 +11,10 @@
 # Environment overrides:
 #   PYTHON, DEVICE, PRESET, BATCH_SIZE, MAX_SEQ_LEN, ISO_FLOPS, BUDGET_SEC,
 #   OUT_DIR, FIGURES_DIR, DATA_PATH, VAL_PATH, SEED, RUN_MECHANISTIC_PROBE,
-#   FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
+#   ALLOW_SYNTHETIC, FIXED_TOKENIZERS, EXTERNAL_TOKENIZERS, MECH_TOKENIZERS,
 #   POS_ENCODINGS, ARCHS, CONTROL_TOKENIZER, CONTROL_POS, CONTROL_ARCH
+#
+# Every arm fails closed on synthetic targets unless ALLOW_SYNTHETIC=1.
 
 # "Continue" is deliberate: a long multi-hour suite must survive one bad arm or
 # one warning on stderr, counting it as a failure and moving on. PowerShell 5.1
@@ -70,6 +72,7 @@ $FiguresDir = Get-EnvOrDefault "FIGURES_DIR" (Join-Path $Root "experiments\figur
 $DataPath = Get-EnvOrDefault "DATA_PATH" (Join-Path $Root "autoresearch\splits\track_b_train.jsonl")
 $ValPath = Get-EnvOrDefault "VAL_PATH" (Join-Path $Root "autoresearch\splits\track_b_val.jsonl")
 $Seed = Get-EnvOrDefault "SEED" "0"
+$AllowSynthetic = Get-EnvOrDefault "ALLOW_SYNTHETIC" "0"
 $LogDir = Join-Path $OutDir "logs"
 
 # Phase 1: six fixed-vocab causal-control tokenizers + three external baselines.
@@ -108,6 +111,10 @@ $CommonArgs = @(
     "--seed", $Seed,
     "--output-dir", $OutDir
 )
+# Fail closed on synthetic/offline targets unless the operator opts in.
+if ($AllowSynthetic -ne "1") {
+    $CommonArgs += "--require-real-data"
+}
 
 function Invoke-TrainBaseline {
     param([string]$Name, [string[]]$ExtraArgs)

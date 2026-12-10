@@ -69,6 +69,12 @@ STAGE2_DIR="${STAGE2_DIR:-$OUT_DIR/stage2}"
 FORCE="${FORCE:-0}"
 OFFLINE="${OFFLINE:-0}"
 SKIP_DATA_CHECK="${SKIP_DATA_CHECK:-0}"
+# Fail closed on synthetic targets for every non-smoke arm.
+if [[ "$MODE" == "smoke" ]]; then
+  REQUIRE_REAL_DATA=0
+else
+  REQUIRE_REAL_DATA=1
+fi
 if [[ "$MODE" == "smoke" ]]; then
   ISO_FLOPS="${ISO_FLOPS:-2e10}"
   BUDGET_SEC="${BUDGET_SEC:-45}"
@@ -144,17 +150,22 @@ run_arm() { # run_arm <run_name> <dataset> [train_baselines args...]
   local dataset="$1"; shift
   local done_file="$OUT_DIR/${run_name}.DONE.json"
   local preds_file="$OUT_DIR/preds_${run_name}.parquet"
-  if [[ "$FORCE" != "1" && -f "$done_file" && -s "$preds_file" ]]; then
-    echo "[skip] $run_name (DONE + preds exist; FORCE=1 to rerun)"
-    return 0
-  fi
-  local args=(--output-dir "$OUT_DIR" --run-name "$run_name" --save-predictions --require-real-data
+  local args=(--output-dir "$OUT_DIR" --run-name "$run_name" --save-predictions
               --device "$DEVICE" --preset "$PRESET" --batch-size "$BATCH_SIZE"
               --max-seq-len "$MAX_SEQ_LEN" --iso-flops "$ISO_FLOPS" --budget-sec "$BUDGET_SEC"
               --amp "$AMP" --seed "$SEED")
+  if [[ "$REQUIRE_REAL_DATA" == "1" ]]; then args+=(--require-real-data); fi
   if [[ -n "$EFFECTIVE_BATCH_SIZE" ]]; then args+=(--effective-batch-size "$EFFECTIVE_BATCH_SIZE"); fi
   # shellcheck disable=SC2046
   args+=($(dataset_args "$dataset"))
+  if [[ "$FORCE" != "1" && -f "$done_file" && -s "$preds_file" ]]; then
+    # Reuse the finished arm only when its stored config_hash matches this run.
+    if $PYTHON "$ROOT/experiments/train_baselines.py" "${args[@]}" "$@" --check-done >/dev/null 2>&1; then
+      echo "[skip] $run_name (DONE + preds exist and config_hash matches; FORCE=1 to rerun)"
+      return 0
+    fi
+    echo "[stale] $run_name (DONE config_hash mismatch; rerunning)"
+  fi
   run_py "$run_name" "$ROOT/experiments/train_baselines.py" "${args[@]}" "$@" || true
 }
 
@@ -237,17 +248,21 @@ run_arm_force() { # XGBoost floor across seeds (seed differs from the global --s
   local xseed="$1"
   local done_file="$OUT_DIR/${run_name}.DONE.json"
   local preds_file="$OUT_DIR/preds_${run_name}.parquet"
-  if [[ "$FORCE" != "1" && -f "$done_file" && -s "$preds_file" ]]; then
-    echo "[skip] $run_name (DONE + preds exist)"
-    return 0
-  fi
-  local args=(--output-dir "$OUT_DIR" --run-name "$run_name" --save-predictions --require-real-data
+  local args=(--output-dir "$OUT_DIR" --run-name "$run_name" --save-predictions
               --device "$DEVICE" --preset "$PRESET" --batch-size "$BATCH_SIZE"
               --max-seq-len "$MAX_SEQ_LEN" --budget-sec "$BUDGET_SEC" --amp none --seed "$xseed"
               --task classical_xgb --tokenizer canonical_smiles --pos-encoding rope --arch causal
               --targets gap,mu,r2,u0)
+  if [[ "$REQUIRE_REAL_DATA" == "1" ]]; then args+=(--require-real-data); fi
   # shellcheck disable=SC2046
   args+=($(dataset_args "$dataset"))
+  if [[ "$FORCE" != "1" && -f "$done_file" && -s "$preds_file" ]]; then
+    if $PYTHON "$ROOT/experiments/train_baselines.py" "${args[@]}" --check-done >/dev/null 2>&1; then
+      echo "[skip] $run_name (DONE + preds exist and config_hash matches)"
+      return 0
+    fi
+    echo "[stale] $run_name (DONE config_hash mismatch; rerunning)"
+  fi
   run_py "$run_name" "$ROOT/experiments/train_baselines.py" "${args[@]}" || true
 }
 
