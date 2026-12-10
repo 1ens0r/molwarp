@@ -11,15 +11,19 @@ input first, compute a heavy-atom permutation, apply it with
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .opensmiles import (
+    BASE_GLYPH_SET,
+    BASE_GLYPHS,
     BaseMolWarpTokenizer,
     MolLike,
     _adjacency,
+    _lex_glyphs,
     adversarial_order,
     bfs_order,
     canonical_mol,
@@ -28,7 +32,18 @@ from .opensmiles import (
     rcm_order,
     spectral_order,
 )
-from .tokenizer import MolWarpTokenizer
+from .tokenizer import (
+    _BRACKET_TOKENS as _MOLWARP_BRACKET_TOKENS,
+    MolWarpTokenizer,
+    _adjacency as _tokenizer_adjacency,
+    _atom_positions as _tokenizer_atom_positions,
+    _bond_arrays as _tokenizer_bond_arrays,
+    _canonical_mol as _tokenizer_canonical_mol,
+    _dfs as _tokenizer_dfs,
+    _fps_roots as _tokenizer_fps_roots,
+    _proxy_w as _tokenizer_proxy_w,
+    _render as _tokenizer_render,
+)
 
 _DEFAULT_BPE_CORPUS: Tuple[str, ...] = (
     # alkanes / small building blocks
@@ -165,6 +180,68 @@ def _default_bpe_corpus() -> List[str]:
             seen.add(smiles)
             corpus.append(smiles)
     return corpus
+
+
+# ---------------------------------------------------------------------------
+# Train-only (zero-leakage) MolWarp fragment mining.
+# ---------------------------------------------------------------------------
+# Atom counter identical to ``molwarp.tokenizer._ATOM_RE`` so the
+# ``<= 2 heavy atoms / token`` contract is measured the same way as the frozen
+# production tokenizer.  Kept local so this module never mutates tokenizer.py.
+_FRAGMENT_ATOM_RE = re.compile(r"\[[^\]]*\]|Br|Cl|se|as|te|[BCNOPSFIbcnops]")
+_TRAIN_FITTED_VOCAB_LIMIT = 512
+
+
+def _fragment_atom_count(token: str) -> int:
+    """Heavy-atom count of a candidate fragment (matches tokenizer._atom_count)."""
+
+    return len(_FRAGMENT_ATOM_RE.findall(token))
+
+
+def fit_zero_leakage_molwarp_fragments(
+    train_smiles: Sequence[str], max_vocab: int = 512
+) -> Tuple[str, ...]:
+    """Mine ``<= 2`` heavy-atom OpenSMILES fragments from ``train_smiles`` only.
+
+    Every returned token is a contiguous glyph span taken from a *training*
+    molecule string, constrained to at most two heavy atoms and two or more
+    glyphs, so each fragment is a literal substring of at least one supplied
+    training SMILES.  The function never reads
+    ``autoresearch/splits/track_b_train.jsonl`` or interacts with
+    ``_DEFAULT_BPE_CORPUS``; the caller's corpus is the sole source of truth.
+    Contiguous glyph spans are always safe to use as closed-vocabulary tokens:
+    the dynamic-programming lexer can still fall back to the universal base
+    glyphs for every character, so no ``[UNK]`` can ever be emitted.
+
+    Returns a deterministically ordered tuple of at most ``max_vocab``
+    fragments (most frequent first, then longest, then lexicographic).
+    """
+
+    if max_vocab <= 0:
+        return ()
+
+    training = [str(smiles) for smiles in train_smiles if smiles]
+    counts: Dict[str, int] = {}
+    for smiles in training:
+        glyphs = _lex_glyphs(smiles)
+        n_glyphs = len(glyphs)
+        for start in range(n_glyphs):
+            for stop in range(start + 2, n_glyphs + 1):
+                span = "".join(glyphs[start:stop])
+                atoms = _fragment_atom_count(span)
+                if atoms > 2:
+                    break
+                if atoms == 0 or span in BASE_GLYPH_SET:
+                    continue
+                if span in _MOLWARP_BRACKET_TOKENS:
+                    continue
+                counts[span] = counts.get(span, 0) + 1
+
+    ranked = sorted(
+        counts.items(),
+        key=lambda item: (-item[1], -len(item[0]), item[0]),
+    )
+    return tuple(token for token, _count in ranked[: int(max_vocab)])
 
 
 class _OrderedSmilesTokenizer(BaseMolWarpTokenizer):
@@ -365,8 +442,17 @@ class SmirkGpeTokenizer(_BPETokenizer):
     keeps the open vocabulary so arbitrary OpenSMILES glyphs never emit ``[UNK]``.
     """
 
-    def __init__(self, vocab_limit: int = 2048) -> None:
-        super().__init__(vocab_limit=vocab_limit, unk_tracking=False, name="smirk_gpe")
+    def __init__(
+        self,
+        vocab_limit: int = 2048,
+        corpus: Optional[Sequence[str]] = None,
+    ) -> None:
+        super().__init__(
+            vocab_limit=vocab_limit,
+            corpus=corpus,
+            unk_tracking=False,
+            name="smirk_gpe",
+        )
 
     def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
         return pair[0] not in _SMIRK_DELIMITERS and pair[1] not in _SMIRK_DELIMITERS
@@ -375,8 +461,17 @@ class SmirkGpeTokenizer(_BPETokenizer):
 class SpeTokenizer(_BPETokenizer):
     """SMILES Pair Encoding: standard frequency merges across SMILES glyphs."""
 
-    def __init__(self, vocab_limit: int = 2048) -> None:
-        super().__init__(vocab_limit=vocab_limit, unk_tracking=True, name="spe")
+    def __init__(
+        self,
+        vocab_limit: int = 2048,
+        corpus: Optional[Sequence[str]] = None,
+    ) -> None:
+        super().__init__(
+            vocab_limit=vocab_limit,
+            corpus=corpus,
+            unk_tracking=True,
+            name="spe",
+        )
 
 
 class ApeTokenizer(_BPETokenizer):
@@ -386,8 +481,17 @@ class ApeTokenizer(_BPETokenizer):
     refused; atom, bracket-atom and functional-group merges are prioritized.
     """
 
-    def __init__(self, vocab_limit: int = 2048) -> None:
-        super().__init__(vocab_limit=vocab_limit, unk_tracking=True, name="ape")
+    def __init__(
+        self,
+        vocab_limit: int = 2048,
+        corpus: Optional[Sequence[str]] = None,
+    ) -> None:
+        super().__init__(
+            vocab_limit=vocab_limit,
+            corpus=corpus,
+            unk_tracking=True,
+            name="ape",
+        )
 
     def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
         return _has_atom_content(new_token)
@@ -637,6 +741,163 @@ class SafeTokenizer(BaseMolWarpTokenizer):
         return tokens
 
 
+class TrainFittedMolWarpTokenizer(BaseMolWarpTokenizer):
+    """Closed ``<= 512`` MolWarp-style tokenizer fitted *only* on train SMILES.
+
+    This is the zero-leakage counterfactual to the frozen production
+    :class:`MolWarpTokenizer`: identical universal base glyphs, bracket atoms
+    and W*-proxy multi-root ordering search, but the one/two-heavy-atom mixed
+    fragment vocabulary is re-mined strictly from the caller's ``train_smiles``
+    (:func:`fit_zero_leakage_molwarp_fragments`) instead of the frozen
+    ``_MIXED_FRAGMENTS`` tuple.  It never reads
+    ``autoresearch/splits/track_b_train.jsonl`` or ``_DEFAULT_BPE_CORPUS`` and
+    does not mutate ``src/molwarp/tokenizer.py``.
+
+    Guarantees: closed vocabulary ``<= 512`` tokens, every token spans at most
+    two heavy atoms, 0% ``[UNK]`` on valid OpenSMILES and exact bijection
+    (``"".join``) so canonical isomeric SMILES / InChIKey survive.
+    """
+
+    _FPS_ROOTS = 3
+
+    def __init__(
+        self,
+        train_smiles: Sequence[str],
+        vocab_limit: int = _TRAIN_FITTED_VOCAB_LIMIT,
+        name: str = "molwarp_train_fitted",
+        max_vocab: Optional[int] = None,
+    ) -> None:
+        super().__init__()
+        self.name = name
+        if max_vocab is not None:
+            vocab_limit = int(max_vocab)
+        self.vocab_limit = max(
+            len(BASE_GLYPHS) + 1,
+            min(int(vocab_limit), _TRAIN_FITTED_VOCAB_LIMIT),
+        )
+        self.train_smiles = tuple(str(s) for s in train_smiles if s)
+        fragments = fit_zero_leakage_molwarp_fragments(
+            self.train_smiles, max_vocab=self.vocab_limit
+        )
+
+        seeded: List[str] = list(BASE_GLYPHS)
+        seeded.append(self.unk_token)
+        seeded.extend(_MOLWARP_BRACKET_TOKENS)
+        seeded.extend(fragments)
+        for token in seeded:
+            if len(self._tokens) >= self.vocab_limit:
+                break
+            if token and _fragment_atom_count(token) <= 2:
+                self._add_token(token)
+        if self.unk_token not in self._token_to_id:
+            self._add_token(self.unk_token)
+        self._closed = True
+
+        self._vocab_set = frozenset(self._tokens)
+        self._lengths = tuple(sorted({len(t) for t in self._tokens}, reverse=True))
+        self._base_lengths = tuple(
+            sorted({len(t) for t in BASE_GLYPHS}, reverse=True)
+        )
+
+    def _lex(self, text: str) -> List[str]:
+        """Minimum-token DP lexer over this instance's mined vocabulary."""
+
+        n = len(text)
+        inf = n + 1
+        dp = [inf] * (n + 1)
+        choice: List[str] = [""] * (n + 1)
+        dp[n] = 0
+        for i in range(n - 1, -1, -1):
+            best = inf
+            best_tok = ""
+            for length in self._lengths:
+                if i + length <= n and text[i:i + length] in self._vocab_set:
+                    cost = 1 + dp[i + length]
+                    if cost < best:
+                        best = cost
+                        best_tok = text[i:i + length]
+            if best_tok == "":
+                for length in self._base_lengths:
+                    if i + length <= n and text[i:i + length] in BASE_GLYPH_SET:
+                        best = 1 + dp[i + length]
+                        best_tok = text[i:i + length]
+                        break
+            if best_tok == "":
+                best = 1 + dp[i + 1]
+                best_tok = text[i]
+            dp[i] = best
+            choice[i] = best_tok
+        tokens: List[str] = []
+        i = 0
+        while i < n:
+            token = choice[i]
+            tokens.append(token)
+            i += len(token)
+        return tokens
+
+    def _best_tokens(self, mol) -> List[str]:
+        from rdkit import Chem
+
+        adj = _tokenizer_adjacency(mol)
+        orders: List[List[int]] = [
+            [int(r) for r in Chem.CanonicalRankAtoms(mol, breakTies=True)]
+        ]
+        for root in _tokenizer_fps_roots(adj, self._FPS_ROOTS):
+            orders.append(_tokenizer_dfs(adj, root))
+        best_tokens: List[str] = []
+        best_proxy: Optional[float] = None
+        seen_orders: set = set()
+        seen_smiles: set = set()
+        for order in orders:
+            order_key = tuple(order)
+            if order_key in seen_orders:
+                continue
+            seen_orders.add(order_key)
+            smiles = _tokenizer_render(mol, order)
+            if smiles in seen_smiles:
+                continue
+            seen_smiles.add(smiles)
+            arrays = _tokenizer_bond_arrays(Chem.MolFromSmiles(smiles))
+            tokens = self._lex(smiles)
+            score = _tokenizer_proxy_w(arrays, _tokenizer_atom_positions(smiles, tokens))
+            if best_proxy is None or score < best_proxy:
+                best_proxy = score
+                best_tokens = tokens
+        return best_tokens
+
+    def encode(self, mol_or_smiles: MolLike) -> List[str]:
+        mol = _tokenizer_canonical_mol(mol_or_smiles)
+        return self._finalize_tokens(self._best_tokens(mol))
+
+
+def build_train_fitted_tokenizer(
+    name: str,
+    train_smiles: Sequence[str],
+    **kwargs,
+) -> BaseMolWarpTokenizer:
+    """Factory: fit a tokenizer on ``train_smiles`` only (zero leakage).
+
+    ``molwarp``/``molwarp_tokenizer`` return
+    :class:`TrainFittedMolWarpTokenizer`; the BPE baselines (``spe``/``ape``/
+    ``smirk_gpe``) receive ``corpus=train_smiles``; rule-based tokenizers ignore
+    the corpus cleanly.
+    """
+
+    if not isinstance(name, str):
+        raise TypeError("name must be a string")
+    key = re.sub(r"[\s\-]+", "_", name.strip().lower())
+    if key in {
+        "molwarp",
+        "molwarp_tokenizer",
+        "molwarptokenizer",
+        "molwarp_train_fitted",
+        "train_fitted_molwarp",
+        "trainfittedmolwarptokenizer",
+    }:
+        return TrainFittedMolWarpTokenizer(train_smiles, **kwargs)
+    return get_tokenizer(name, corpus=train_smiles, **kwargs)
+
+
 FIXED_VOCAB_BASELINES: Dict[str, type] = {
     "canonical": CanonicalSmilesTokenizer,
     "canonical_smiles": CanonicalSmilesTokenizer,
@@ -682,8 +943,14 @@ _TOKENIZER_REGISTRY.update(
 )
 
 
-def get_tokenizer(name: str) -> BaseMolWarpTokenizer:
-    """Instantiate a baseline tokenizer by case-insensitive name or class name."""
+def get_tokenizer(name: str, **kwargs) -> BaseMolWarpTokenizer:
+    """Instantiate a baseline tokenizer by case-insensitive name or class name.
+
+    Extra keyword arguments (e.g. ``corpus=train_smiles`` for the BPE baselines,
+    or ``seed=``/``fold=`` for the randomized linearization) are forwarded only
+    to constructors that accept them; parameters a tokenizer does not declare
+    are ignored gracefully, so callers can pass a uniform kwargs bag.
+    """
 
     if not isinstance(name, str):
         raise TypeError("name must be a string")
@@ -705,4 +972,29 @@ def get_tokenizer(name: str) -> BaseMolWarpTokenizer:
             sorted(set(FIXED_VOCAB_BASELINES) | set(EXTERNAL_BASELINES) | {"molwarp"})
         )
         raise KeyError(f"Unknown tokenizer {name!r}. Available: {available}")
-    return tokenizer_cls()
+
+    if not kwargs:
+        return tokenizer_cls()
+
+    call_kwargs = _accepted_init_kwargs(tokenizer_cls, kwargs)
+    return tokenizer_cls(**call_kwargs)
+
+
+def _accepted_init_kwargs(tokenizer_cls: type, kwargs: Dict[str, object]) -> Dict[str, object]:
+    """Filter ``kwargs`` to the keyword arguments ``tokenizer_cls.__init__`` takes."""
+
+    try:
+        signature = inspect.signature(tokenizer_cls.__init__)
+    except (TypeError, ValueError):
+        return {}
+    parameters = signature.parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+        return dict(kwargs)
+    accepted = {
+        p.name
+        for p in parameters.values()
+        if p.name != "self"
+        and p.kind
+        in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+    return {name: value for name, value in kwargs.items() if name in accepted}
