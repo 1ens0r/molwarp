@@ -94,7 +94,9 @@ if ($Mode -eq "smoke") {
     if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "200" }
 } else {
     if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "5e13" }
-    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "360" }
+    # 3600s so wall-clock never silently pre-empts the iso-FLOPs budget; arms
+    # that still stop early fail loudly unless --allow-incomplete-flops.
+    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "3600" }
     if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "1000" }
 }
 $LogDir = Join-Path $OutDir "logs"
@@ -183,6 +185,9 @@ function Invoke-Arm {
     )
     if ($RequireRealData) { $pitArgs += "--require-real-data" }
     if ($EffectiveBatchSize) { $pitArgs += @("--effective-batch-size", $EffectiveBatchSize) }
+    # The fast smoke mode is a deliberate, time-boxed debugging run: allow it to
+    # stop before the matched iso-FLOPs budget without failing the whole suite.
+    if ($Mode -eq "smoke") { $pitArgs += "--allow-incomplete-flops" }
     $pitArgs += (Get-DatasetArgs $Dataset)
     $pitArgs += $ExtraArgs
     if ($Force -ne "1" -and (Test-Path $doneFile) -and (Test-Path $predsFile) -and ((Get-Item $predsFile).Length -gt 0)) {

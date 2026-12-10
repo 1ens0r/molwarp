@@ -1,7 +1,7 @@
 # One-command GPU suite: full Phase 1-2 baseline matrix for molwarp (Windows).
 #
 # Defaults are tuned for an NVIDIA RTX 4050 Laptop GPU (6 GB):
-#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=180s.
+#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=3600s.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File experiments\run_gpu_suite.ps1
@@ -63,7 +63,9 @@ $Preset = Get-EnvOrDefault "PRESET" "10m"
 $BatchSize = Get-EnvOrDefault "BATCH_SIZE" "16"
 $MaxSeqLen = Get-EnvOrDefault "MAX_SEQ_LEN" "192"
 $IsoFlops = Get-EnvOrDefault "ISO_FLOPS" "5e12"
-$BudgetSec = Get-EnvOrDefault "BUDGET_SEC" "180"
+# 3600s so wall-clock never silently pre-empts the iso-FLOPs budget; arms that
+# still stop early now fail loudly unless --allow-incomplete-flops is passed.
+$BudgetSec = Get-EnvOrDefault "BUDGET_SEC" "3600"
 $OutDir = Get-EnvOrDefault "OUT_DIR" (Join-Path $Root "experiments\results")
 # Figures default to the committed experiments/figures directory. A scratch run
 # (non-default OUT_DIR) should set FIGURES_DIR so it cannot overwrite the

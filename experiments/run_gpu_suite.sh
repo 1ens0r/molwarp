@@ -2,11 +2,11 @@
 # One-command GPU suite: full Phase 1-2 baseline matrix for molwarp.
 #
 # Defaults are tuned for an NVIDIA RTX 4050 Laptop GPU (6 GB):
-#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=180s.
+#   preset=10m, batch_size=16, max_seq_len=192, iso_flops=5e12, budget=3600s.
 #
 # Usage:
 #   bash experiments/run_gpu_suite.sh
-#   DEVICE=cuda PRESET=10m BUDGET_SEC=300 bash experiments/run_gpu_suite.sh
+#   DEVICE=cuda PRESET=10m BUDGET_SEC=3600 bash experiments/run_gpu_suite.sh
 #   DEVICE=cpu bash experiments/run_gpu_suite.sh   # slow CPU fallback
 #
 # Environment overrides:
@@ -38,7 +38,9 @@ PRESET="${PRESET:-10m}"
 BATCH_SIZE="${BATCH_SIZE:-16}"
 MAX_SEQ_LEN="${MAX_SEQ_LEN:-192}"
 ISO_FLOPS="${ISO_FLOPS:-5e12}"
-BUDGET_SEC="${BUDGET_SEC:-180}"
+# 3600s so wall-clock never silently pre-empts the iso-FLOPs budget; arms that
+# still stop early now fail loudly unless --allow-incomplete-flops is passed.
+BUDGET_SEC="${BUDGET_SEC:-3600}"
 OUT_DIR="${OUT_DIR:-$ROOT/experiments/results}"
 # Figures default to the committed experiments/figures directory. A scratch run
 # (non-default OUT_DIR) should set FIGURES_DIR so it cannot overwrite the

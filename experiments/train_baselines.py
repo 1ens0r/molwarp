@@ -230,23 +230,25 @@ def check_truncation(
 ) -> tuple[int, float]:
     """Fail loudly when truncation exceeds ``--max-truncation-frac``.
 
-    The guard is always active for the prediction-producing / real-data
-    workflow (``--save-predictions``, ``--run-name``, ``--require-real-data``),
-    whenever ``--max-truncation-frac`` is passed explicitly, and for ad-hoc
-    single runs.  Legacy iso-FLOPs smoke invocations without those flags keep
-    the historical (permissive) behaviour.
+    The guard is strict for every real (non-smoke) run -- including iso-FLOPs
+    runs -- and for the prediction-producing / real-data workflow
+    (``--save-predictions``, ``--run-name``, ``--require-real-data``), or
+    whenever ``--max-truncation-frac`` is passed explicitly.  Only
+    ``--smoke-test`` keeps the historical permissive behaviour unless one of
+    those explicit strict triggers is present; ``--allow-truncation`` always
+    downgrades the guard.
     """
     frac = float(truncated_count) / float(max(total_count, 1))
     if getattr(args, "allow_truncation", False):
         return truncated_count, frac
     max_frac = float(getattr(args, "max_truncation_frac", 0.005))
     strict = bool(
-        explicit_strict
+        not getattr(args, "smoke_test", False)
+        or explicit_strict
         or getattr(args, "_explicit_truncation", False)
         or getattr(args, "save_predictions", False)
         or getattr(args, "require_real_data", False)
         or getattr(args, "run_name", None)
-        or getattr(args, "iso_flops", None) in (None, 0.0)
     )
     if strict and frac > max_frac:
         raise RuntimeError(
@@ -333,7 +335,7 @@ class GlyphTokenizer:
         return len(self.token_to_id)
 
 
-def _load_external_tokenizer(name: str):
+def _load_external_tokenizer(name: str, seed: int = 0):
     """Best-effort loader for tokenizers implemented by sibling workers.
 
     Resolves every supported fixed-vocab and external baseline name through
@@ -342,6 +344,9 @@ def _load_external_tokenizer(name: str):
     ``smirk_gpe``, ``selfies``, ``atom_in_smiles``, ...).  Returns ``None`` only
     when the name is unknown or the baseline package is unavailable, in which
     case :class:`TokenCodec` falls back to the glyph tokenizer.
+
+    ``seed`` is forwarded to :class:`RandomizedSmilesTokenizer` so the
+    randomized traversal order is a deterministic function of ``--seed``.
     """
     name = str(name).strip().lower()
     if name in ("candidate", "candidate_tokenizer"):
@@ -352,28 +357,72 @@ def _load_external_tokenizer(name: str):
         except Exception:
             return None
     try:
-        from molwarp.baselines import get_tokenizer  # type: ignore
+        from molwarp.baselines import (  # type: ignore
+            RandomizedSmilesTokenizer,
+            get_tokenizer,
+        )
     except Exception:
         return None
     try:
-        return get_tokenizer(name)
+        tokenizer = get_tokenizer(name)
     except Exception:
         return None
+    try:
+        if isinstance(tokenizer, RandomizedSmilesTokenizer):
+            tokenizer = RandomizedSmilesTokenizer(seed=int(seed))
+    except Exception:
+        pass
+    return tokenizer
+
+
+def _static_backend_vocab(backend: Any) -> list[str] | None:
+    """Return a backend's closed/static vocab in deterministic sorted order.
+
+    Supports the vocabulary surfaces exposed across the tokenizer zoo:
+    a module/class/instance ``STATIC_VOCAB`` tuple, the HF-style ``_tokens``
+    list, or a ``get_vocab()`` mapping.  Returns ``None`` when no bounded
+    (``<= 4096`` token) static vocabulary is available.
+    """
+    candidate: Any = None
+    for attr in ("STATIC_VOCAB", "static_vocab", "MOLWARP_STATIC_VOCAB"):
+        candidate = getattr(backend, attr, None)
+        if candidate:
+            break
+    if not candidate:
+        candidate = getattr(backend, "_tokens", None)
+    if not candidate:
+        fn = getattr(backend, "get_vocab", None)
+        if callable(fn):
+            try:
+                vocab = fn()
+                candidate = list(vocab.keys()) if hasattr(vocab, "keys") else vocab
+            except Exception:
+                candidate = None
+    if not candidate:
+        return None
+    try:
+        tokens = sorted({str(tok) for tok in candidate})
+    except Exception:
+        return None
+    if not tokens or len(tokens) > 4096:
+        return None
+    return tokens
 
 
 class TokenCodec:
     """Uniform token-string <-> id interface over any molwarp-style tokenizer."""
 
-    def __init__(self, tokenizer_name: str = "canonical_smiles") -> None:
+    def __init__(self, tokenizer_name: str = "canonical_smiles", seed: int = 0) -> None:
         self.tokenizer_name = tokenizer_name
-        self.backend = _load_external_tokenizer(tokenizer_name)
+        self.seed = int(seed)
+        self.backend = _load_external_tokenizer(tokenizer_name, seed=self.seed)
         self.is_fallback = self.backend is None
         if self.backend is None:
             self.backend = GlyphTokenizer()
         self.token_to_id: dict[str, int] = {}
         self.id_to_token: dict[int, str] = {}
         self.specials = list(GlyphTokenizer.SPECIALS)
-        self._token_cache: dict[str, list[str]] = {}
+        self._token_cache: dict[tuple[Any, ...], list[str]] = {}
         self._reset_vocab()
 
     def _reset_vocab(self) -> None:
@@ -409,10 +458,17 @@ class TokenCodec:
     def vocab_size(self) -> int:
         return len(self.token_to_id)
 
+    def _cache_key(self, smiles: str) -> tuple[Any, ...]:
+        # Include the seed and (for randomized tokenizers) the fold so a cache
+        # entry can never leak a tokenization produced for a different
+        # randomized ordering.
+        return (self.seed, getattr(self.backend, "fold", 0), smiles)
+
     def tokens(self, smiles: str) -> list[str]:
-        # Cache per-SMILES tokenization so build_vocab + encode_ids over the
-        # same training corpus only pays the RDKit/graph traversal once.
-        cached = self._token_cache.get(smiles)
+        # Cache per-(seed, fold, SMILES) tokenization so build_vocab + encode_ids
+        # over the same corpus only pays the RDKit/graph traversal once.
+        key = self._cache_key(smiles)
+        cached = self._token_cache.get(key)
         if cached is not None:
             return list(cached)
         toks = None
@@ -437,11 +493,21 @@ class TokenCodec:
                 except Exception:
                     toks = [str(t) for t in toks]
             result = [str(t) for t in toks if str(t) not in ("<bos>", "<eos>", "<pad>")]
-        self._token_cache[smiles] = result
+        self._token_cache[key] = result
         return list(result)
 
     def build_vocab(self, smiles_list: Iterable[str]) -> None:
         self._reset_vocab()
+        # Register any closed/static backend vocabulary *first* so lossless
+        # tokenizers (MolWarpTokenizer's STATIC_VOCAB, fixed-vocab OpenSMILES
+        # BASE_GLYPHS, ...) never map a valid validation token to <unk> merely
+        # because that token did not appear in the (train-only) training split.
+        # This never reads validation data, so zero-leakage is preserved.
+        for tok in _static_backend_vocab(self.backend) or []:
+            if tok not in self.token_to_id:
+                idx = len(self.token_to_id)
+                self.token_to_id[tok] = idx
+                self.id_to_token[idx] = tok
         for smi in smiles_list:
             for tok in self.tokens(smi):
                 if tok not in self.token_to_id:
@@ -841,6 +907,86 @@ def _resolve_device(name: str):
     return torch.device(name)
 
 
+def _set_deterministic(seed: int, device=None) -> None:
+    """Seed every RNG and force deterministic kernels for reproducible runs.
+
+    Seeds ``random``/NumPy/PyTorch, disables cuDNN autotuning and asks PyTorch
+    to use deterministic algorithms (``warn_only`` so unsupported CUDA ops do
+    not abort an otherwise valid run).
+    """
+    import torch
+
+    seed = int(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    try:
+        torch.cuda.manual_seed_all(seed)
+    except Exception:
+        pass
+    try:
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+    except Exception:
+        pass
+    try:
+        torch.use_deterministic_algorithms(True, warn_only=True)
+    except Exception:
+        pass
+
+
+def _unk_stats(codec: "TokenCodec", smiles: Sequence[str]) -> tuple[int, float]:
+    """Return ``(unk_token_count, unk_rate)`` for ``smiles`` under ``codec``."""
+    total = 0
+    unk = 0
+    for smi in smiles:
+        toks = codec.tokens(smi)
+        total += len(toks)
+        for tok in toks:
+            if tok not in codec.token_to_id:
+                unk += 1
+    return unk, (float(unk) / float(total) if total else 0.0)
+
+
+def _input_token_count(attention, task: str) -> int:
+    """Non-padding tokens that participate in the forward pass.
+
+    Causal LM drops the final position from its input (it is only ever a
+    target), matching :func:`FLOPsAccountant.record_step` accounting.
+    """
+    if task == "causal_lm":
+        return int(attention[:, :-1].sum().item())
+    return int(attention.sum().item())
+
+
+def _optimizer_step(model, optimizer, scaler, *, grad_scale: float = 1.0) -> None:
+    """Apply one optimizer update with optional exact token-weighted rescaling."""
+    import torch
+
+    if scaler is not None:
+        scaler.unscale_(optimizer)
+    if grad_scale != 1.0:
+        for param in model.parameters():
+            if param.grad is not None:
+                param.grad.mul_(grad_scale)
+    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    if scaler is not None:
+        scaler.step(optimizer)
+        scaler.update()
+    else:
+        optimizer.step()
+    optimizer.zero_grad(set_to_none=True)
+
+
+def _token_step_stats(token_counts: Sequence[int]) -> tuple[float, float]:
+    """Return ``(mean, population_std)`` for a list of per-step token counts."""
+    if not token_counts:
+        return 0.0, 0.0
+    mean = float(sum(token_counts)) / float(len(token_counts))
+    variance = sum((float(x) - mean) ** 2 for x in token_counts) / float(len(token_counts))
+    return mean, math.sqrt(max(variance, 0.0))
+
+
 def _build_transformer(args, vocab_size: int, task: str):
     from molwarp.models.transformer import MolWarpTransformer
 
@@ -855,12 +1001,15 @@ def _build_transformer(args, vocab_size: int, task: str):
     if args.smoke_test and preset == "30m":
         preset = "tiny"
     target_names = getattr(args, "target_names", None) or list(TASK_TARGETS.get(task, QM9_TARGETS_LOCAL))
+    dropout = getattr(args, "dropout", None)
+    if dropout is None:
+        dropout = 0.0 if args.smoke_test else 0.1
     kwargs = dict(
         vocab_size=vocab_size,
         pos_encoding=args.pos_encoding,
         arch=arch,
         task=model_task,
-        dropout=float(getattr(args, "dropout", 0.0 if args.smoke_test else 0.1)),
+        dropout=float(dropout),
         freeze_encoder=args.freeze_encoder,
         num_regression_targets=len(target_names),
     )
@@ -1018,26 +1167,39 @@ def _lr_multiplier(
 
 
 def _estimate_total_steps(args, accountant, examples, codec: "TokenCodec", task: str) -> int:
-    """Estimate the LR-schedule horizon for this run.
+    """Estimate the LR-schedule horizon (in *optimizer* steps) for this run.
 
     Precedence: explicit ``--max-steps``; else ``--iso-flops`` divided by the
-    FLOPs of one representative padded batch; else a conservative 1000.
+    FLOPs of one representative optimizer step; else a conservative 1000.
+    The representative sequence length is a deterministic mean over up to 256
+    examples (never just ``examples[:batch_size]``) and the estimate accounts
+    for gradient accumulation / ``--batch-tokens``.
     """
+    import torch
+
     if getattr(args, "max_steps", None) is not None:
         return max(int(args.max_steps), 1)
     iso_flops = getattr(args, "iso_flops", None)
-    if iso_flops and iso_flops > 0 and examples:
-        batch_size = max(1, min(int(getattr(args, "batch_size", 1) or 1), len(examples)))
-        sample = [e[0] for e in examples[:batch_size]]
-        input_ids, attention = _pad_batch(sample, codec.pad_id)
-        seq_len = int(input_ids.shape[1])
-        mask = attention
-        if task == "causal_lm":
-            seq_len = max(seq_len - 1, 1)
-            mask = attention[:, :-1]
-        step_flops = _batch_flops(accountant, batch_size, seq_len, mask)
-        if step_flops > 0:
-            return max(1, int(iso_flops / step_flops))
+    if not (iso_flops and iso_flops > 0 and examples):
+        return 1000
+    batch_size = max(1, int(getattr(args, "batch_size", 1) or 1))
+    n_sample = min(len(examples), 256)
+    lengths = [max(len(examples[i][0]) - (1 if task == "causal_lm" else 0), 1)
+               for i in range(n_sample)]
+    mean_len = max(1, int(round(sum(lengths) / float(len(lengths)))))
+    tokens_per_microbatch = float(batch_size * mean_len)
+    mask = torch.ones((batch_size, mean_len), dtype=torch.long)
+    flops_per_microbatch = _batch_flops(accountant, batch_size, mean_len, mask)
+    batch_tokens = int(getattr(args, "batch_tokens", 0) or 0)
+    if batch_tokens > 0:
+        micro_per_optimizer = max(
+            1, int(math.ceil(float(batch_tokens) / max(tokens_per_microbatch, 1.0)))
+        )
+    else:
+        micro_per_optimizer = resolve_grad_accum_steps(args)
+    step_flops = flops_per_microbatch * max(micro_per_optimizer, 1)
+    if step_flops > 0:
+        return max(1, int(iso_flops / step_flops))
     return 1000
 
 
@@ -1066,14 +1228,14 @@ def train_language_model(
     import torch
 
     seed = int(getattr(args, "seed", 0))
-    torch.manual_seed(seed)
-    if getattr(device, "type", str(device)) == "cuda":
-        torch.cuda.manual_seed_all(seed)
+    _set_deterministic(seed, device)
 
     task = "causal_lm" if args.arch == "causal" else "mlm"
     model = _build_transformer(args, codec.vocab_size, task).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    weight_decay = float(getattr(args, "weight_decay", 0.01))
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=weight_decay)
     grad_accum = resolve_grad_accum_steps(args)
+    batch_tokens = int(getattr(args, "batch_tokens", 0) or 0)
     amp_dtype, amp_enabled, scaler = _resolve_amp(args, device)
     is_cuda = _use_pinned_memory(device)
 
@@ -1088,19 +1250,45 @@ def train_language_model(
     truncated_count, truncated_frac = check_truncation(
         args, train_trunc + val_trunc, len(train_examples) + len(val_examples)
     )
+    val_unk_count, val_unk_rate = _unk_stats(codec, val_smiles)
 
     accountant = FLOPsAccountant.from_model(model, model.n_layers, model.d_model)
     reset_peak_vram(device)
     max_steps = args.max_steps if args.max_steps is not None else (4 if args.smoke_test else 10**9)
     total_steps = _estimate_total_steps(args, accountant, train_examples, codec, task)
-    deadline = time.time() + max(float(args.budget_sec), 1.0)
-    step = 0
+    run_start = time.time()
+    deadline = run_start + max(float(args.budget_sec), 1.0)
     epoch = 0
-    accum = 0
+    stop_training = False
     stop_reason = "max_steps"
+    microbatch_steps = 0
+    optimizer_steps = 0
+    window_micro = 0
+    window_input_tokens = 0
+    window_loss_terms = 0
+    microbatch_token_counts: list[int] = []
+    optimizer_token_counts: list[int] = []
+
+    def flush_window() -> None:
+        nonlocal window_micro, window_input_tokens, window_loss_terms, optimizer_steps
+        if window_micro == 0:
+            return
+        grad_scale = 1.0
+        if batch_tokens > 0 and window_loss_terms > 0:
+            # Microbatches were backwarded on loss_sum / batch_tokens; rescale by
+            # batch_tokens / actual_loss_terms to obtain the exact token-weighted
+            # mean gradient over this window.
+            grad_scale = float(batch_tokens) / float(window_loss_terms)
+        _optimizer_step(model, optimizer, scaler, grad_scale=grad_scale)
+        optimizer_steps += 1
+        optimizer_token_counts.append(window_input_tokens)
+        window_micro = 0
+        window_input_tokens = 0
+        window_loss_terms = 0
+
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    while step < max_steps and time.time() < deadline:
+    while not stop_training and optimizer_steps < max_steps and time.time() < deadline:
         epoch += 1
         for batch in _iter_batches(train_examples, args.batch_size, seed=seed + epoch):
             ids_list = [e[0] for e in batch]
@@ -1113,7 +1301,7 @@ def train_language_model(
                 labels = input_ids[:, 1:].clone()
                 labels[attention[:, 1:] == 0] = -100
             else:
-                rng = random.Random(seed + step)
+                rng = random.Random(seed + microbatch_steps)
                 corrupted, label_rows = [], []
                 for ids in ids_list:
                     c, lab = _mask_mlm(ids, codec.mask_id, codec.vocab_size, rng)
@@ -1128,8 +1316,7 @@ def train_language_model(
             # Causal LM predicts token t+1 from positions 0..t, so attention and
             # FLOP accounting must use the S-1 input slice, not the full mask.
             step_attention = attention[:, :-1] if task == "causal_lm" else attention
-
-            _apply_lr(args, optimizer, step, total_steps)
+            n_input_tokens = _input_token_count(attention, task)
 
             # Hard iso-FLOPs cap: refuse to start a step whose exact FLOPs would
             # exceed the budget, so every arm stops at genuinely matched compute.
@@ -1142,12 +1329,17 @@ def train_language_model(
                 > args.iso_flops
             ):
                 stop_reason = "iso_flops"
+                stop_training = True
                 break
+
+            _apply_lr(args, optimizer, optimizer_steps, total_steps)
 
             with _autocast_context(amp_dtype, amp_enabled):
                 logits = model(inp, attention_mask=step_attention)
-                raw_loss = model.lm_loss(logits, labels)
-            loss = raw_loss / grad_accum
+                loss_sum = model.lm_loss(logits, labels, reduction="sum")
+            n_loss_terms = int((labels != -100).sum().item())
+            denom = float(batch_tokens) if batch_tokens > 0 else float(grad_accum)
+            loss = loss_sum / max(denom, 1.0)
             if scaler is not None:
                 scaler.scale(loss).backward()
             else:
@@ -1155,42 +1347,51 @@ def train_language_model(
 
             # Exact per-microbatch FLOPs accounting (matches optimizer work).
             accountant.record_step(inp.shape[0], inp.shape[1], step_attention)
-            accum += 1
-            if accum >= grad_accum:
-                if scaler is not None:
-                    scaler.unscale_(optimizer)
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                    scaler.step(optimizer)
-                    scaler.update()
-                else:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                    optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                accum = 0
+            microbatch_steps += 1
+            microbatch_token_counts.append(n_input_tokens)
+            window_micro += 1
+            window_input_tokens += n_input_tokens
+            window_loss_terms += n_loss_terms
 
-            step += 1
-            if step >= max_steps:
-                stop_reason = "max_steps"
-                break
+            should_flush = (
+                window_input_tokens >= batch_tokens
+                if batch_tokens > 0
+                else window_micro >= grad_accum
+            )
+            if should_flush:
+                flush_window()
+                if optimizer_steps >= max_steps:
+                    stop_reason = "max_steps"
+                    stop_training = True
+                    break
+
             if time.time() >= deadline:
                 stop_reason = "wall_clock"
+                stop_training = True
                 break
-        else:
-            # Batch loop finished an epoch without stopping; keep training.
-            continue
-        break
 
     # Flush any partial accumulation window so no gradients are silently lost.
-    if accum > 0:
-        if scaler is not None:
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(optimizer)
-            scaler.update()
-        else:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-        optimizer.zero_grad(set_to_none=True)
+    flush_window()
+
+    elapsed = time.time() - run_start
+    iso_flops = getattr(args, "iso_flops", None)
+    if (
+        iso_flops
+        and iso_flops > 0
+        and not getattr(args, "smoke_test", False)
+        and not getattr(args, "allow_incomplete_flops", False)
+        and stop_reason in ("wall_clock", "max_steps")
+        and accountant.total_flops < iso_flops
+    ):
+        remaining = float(iso_flops) - float(accountant.total_flops)
+        raise RuntimeError(
+            "Training stopped early "
+            f"({stop_reason}) after {elapsed:.1f}s, {microbatch_steps} microbatch steps and "
+            f"{optimizer_steps} optimizer steps before reaching the iso-FLOPs budget: "
+            f"{accountant.total_flops:.3e}/{float(iso_flops):.3e} FLOPs "
+            f"({remaining:.3e} remaining). Increase --budget-sec / --max-steps or pass "
+            f"--allow-incomplete-flops for deliberate debugging runs."
+        )
 
     bp_atom, val_nll, per_mol = _evaluate_lm(
         model,
@@ -1209,7 +1410,7 @@ def train_language_model(
         val_metric=float(bp_atom),
         val_bp_atom=float(bp_atom),
         val_nll_nats=float(val_nll),
-        wall_time_sec=0.0,
+        wall_time_sec=float(elapsed),
         config=vars(args),
         tokenizer_name=codec.tokenizer_name,
         tokenizer_is_fallback=codec.is_fallback,
@@ -1220,9 +1421,22 @@ def train_language_model(
     metrics["stop_reason"] = stop_reason
     metrics["amp_dtype"] = amp_dtype
     metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["batch_tokens"] = int(batch_tokens)
+    metrics["weight_decay"] = float(weight_decay)
     metrics["lr_schedule"] = str(getattr(args, "lr_schedule", "cosine"))
     metrics["truncated_count"] = int(truncated_count)
+    metrics["train_truncated_count"] = int(train_trunc)
+    metrics["val_truncated_count"] = int(val_trunc)
     metrics["truncated_frac"] = float(truncated_frac)
+    metrics["val_unk_token_count"] = int(val_unk_count)
+    metrics["val_unk_rate"] = float(val_unk_rate)
+    metrics["optimizer_steps"] = int(optimizer_steps)
+    metrics["microbatch_steps"] = int(microbatch_steps)
+    mean_opt, std_opt = _token_step_stats(optimizer_token_counts)
+    mean_micro, _ = _token_step_stats(microbatch_token_counts)
+    metrics["mean_tokens_per_optimizer_step"] = float(mean_opt)
+    metrics["std_tokens_per_optimizer_step"] = float(std_opt)
+    metrics["mean_tokens_per_microbatch"] = float(mean_micro)
     if getattr(args, "save_predictions", False):
         metrics["_per_mol"] = per_mol
     if capture_model:
@@ -1241,15 +1455,15 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     import torch
 
     seed = int(getattr(args, "seed", 0))
-    torch.manual_seed(seed)
-    if getattr(device, "type", str(device)) == "cuda":
-        torch.cuda.manual_seed_all(seed)
+    _set_deterministic(seed, device)
 
     task_name = str(getattr(args, "task", "qm9_intensive"))
     target_names = getattr(args, "target_names", None) or list(TASK_TARGETS.get(task_name, QM9_TARGETS_LOCAL))
     model = _build_transformer(args, codec.vocab_size, task_name).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    weight_decay = float(getattr(args, "weight_decay", 0.01))
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=weight_decay)
     grad_accum = resolve_grad_accum_steps(args)
+    batch_tokens = int(getattr(args, "batch_tokens", 0) or 0)
     amp_dtype, amp_enabled, scaler = _resolve_amp(args, device)
     is_cuda = _use_pinned_memory(device)
 
@@ -1264,6 +1478,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     truncated_count, truncated_frac = check_truncation(
         args, train_trunc + val_trunc, len(train_examples) + len(val_examples)
     )
+    val_unk_count, val_unk_rate = _unk_stats(codec, val_smiles)
     y_train = np.asarray(train_t, dtype=np.float64)
     y_val = np.asarray(val_t, dtype=np.float64)
     y_train_n, y_val_n, mean, std = _normalize_targets(y_train, y_val)
@@ -1274,14 +1489,36 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     reset_peak_vram(device)
     max_steps = args.max_steps if args.max_steps is not None else (4 if args.smoke_test else 10**9)
     total_steps = _estimate_total_steps(args, accountant, train_examples, codec, task_name)
-    deadline = time.time() + max(float(args.budget_sec), 1.0)
-    step = 0
+    run_start = time.time()
+    deadline = run_start + max(float(args.budget_sec), 1.0)
     epoch = 0
-    accum = 0
+    stop_training = False
     stop_reason = "max_steps"
+    microbatch_steps = 0
+    optimizer_steps = 0
+    window_micro = 0
+    window_input_tokens = 0
+    window_loss_terms = 0
+    microbatch_token_counts: list[int] = []
+    optimizer_token_counts: list[int] = []
+
+    def flush_window() -> None:
+        nonlocal window_micro, window_input_tokens, window_loss_terms, optimizer_steps
+        if window_micro == 0:
+            return
+        grad_scale = 1.0
+        if batch_tokens > 0 and window_loss_terms > 0:
+            grad_scale = float(batch_tokens) / float(window_loss_terms)
+        _optimizer_step(model, optimizer, scaler, grad_scale=grad_scale)
+        optimizer_steps += 1
+        optimizer_token_counts.append(window_input_tokens)
+        window_micro = 0
+        window_input_tokens = 0
+        window_loss_terms = 0
+
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    while step < max_steps and time.time() < deadline:
+    while not stop_training and optimizer_steps < max_steps and time.time() < deadline:
         epoch += 1
         for batch_idx in _iter_batches(list(range(len(train_examples))), args.batch_size, seed=seed + epoch):
             ids_list = [train_examples[i][0] for i in batch_idx]
@@ -1289,8 +1526,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
             input_ids = input_ids.to(device)
             attention = attention.to(device)
             targets = y_train_t[batch_idx].to(device)
-
-            _apply_lr(args, optimizer, step, total_steps)
+            n_input_tokens = _input_token_count(attention, task_name)
 
             # Hard iso-FLOPs cap, enforced before the step is paid for.
             if (
@@ -1302,52 +1538,67 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
                 > args.iso_flops
             ):
                 stop_reason = "iso_flops"
+                stop_training = True
                 break
+
+            _apply_lr(args, optimizer, optimizer_steps, total_steps)
 
             with _autocast_context(amp_dtype, amp_enabled):
                 pred = model(input_ids, attention_mask=attention)
-                raw_loss = torch.nn.functional.mse_loss(pred, targets)
-            loss = raw_loss / grad_accum
+                loss_sum = torch.nn.functional.mse_loss(pred, targets, reduction="sum")
+            n_loss_terms = int(pred.numel())
+            denom = float(batch_tokens) if batch_tokens > 0 else float(grad_accum)
+            loss = loss_sum / max(denom, 1.0)
             if scaler is not None:
                 scaler.scale(loss).backward()
             else:
                 loss.backward()
 
             accountant.record_step(input_ids.shape[0], input_ids.shape[1], attention)
-            accum += 1
-            if accum >= grad_accum:
-                if scaler is not None:
-                    scaler.unscale_(optimizer)
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                    scaler.step(optimizer)
-                    scaler.update()
-                else:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                    optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
-                accum = 0
+            microbatch_steps += 1
+            microbatch_token_counts.append(n_input_tokens)
+            window_micro += 1
+            window_input_tokens += n_input_tokens
+            window_loss_terms += n_loss_terms
 
-            step += 1
-            if step >= max_steps:
-                stop_reason = "max_steps"
-                break
+            should_flush = (
+                window_input_tokens >= batch_tokens
+                if batch_tokens > 0
+                else window_micro >= grad_accum
+            )
+            if should_flush:
+                flush_window()
+                if optimizer_steps >= max_steps:
+                    stop_reason = "max_steps"
+                    stop_training = True
+                    break
+
             if time.time() >= deadline:
                 stop_reason = "wall_clock"
+                stop_training = True
                 break
-        else:
-            continue
-        break
 
-    if accum > 0:
-        if scaler is not None:
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(optimizer)
-            scaler.update()
-        else:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-        optimizer.zero_grad(set_to_none=True)
+    flush_window()
+
+    elapsed = time.time() - run_start
+    iso_flops = getattr(args, "iso_flops", None)
+    if (
+        iso_flops
+        and iso_flops > 0
+        and not getattr(args, "smoke_test", False)
+        and not getattr(args, "allow_incomplete_flops", False)
+        and stop_reason in ("wall_clock", "max_steps")
+        and accountant.total_flops < iso_flops
+    ):
+        remaining = float(iso_flops) - float(accountant.total_flops)
+        raise RuntimeError(
+            "Training stopped early "
+            f"({stop_reason}) after {elapsed:.1f}s, {microbatch_steps} microbatch steps and "
+            f"{optimizer_steps} optimizer steps before reaching the iso-FLOPs budget: "
+            f"{accountant.total_flops:.3e}/{float(iso_flops):.3e} FLOPs "
+            f"({remaining:.3e} remaining). Increase --budget-sec / --max-steps or pass "
+            f"--allow-incomplete-flops for deliberate debugging runs."
+        )
 
     model.eval()
     preds = []
@@ -1386,7 +1637,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
         val_mae=float(np.mean(mae)),
         val_mae_by_target=mae_by_target,
         val_std_mae=std_mae,
-        wall_time_sec=0.0,
+        wall_time_sec=float(elapsed),
         config=vars(args),
         tokenizer_name=codec.tokenizer_name,
         tokenizer_is_fallback=codec.is_fallback,
@@ -1398,9 +1649,22 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     metrics["stop_reason"] = stop_reason
     metrics["amp_dtype"] = amp_dtype
     metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["batch_tokens"] = int(batch_tokens)
+    metrics["weight_decay"] = float(weight_decay)
     metrics["lr_schedule"] = str(getattr(args, "lr_schedule", "cosine"))
     metrics["truncated_count"] = int(truncated_count)
+    metrics["train_truncated_count"] = int(train_trunc)
+    metrics["val_truncated_count"] = int(val_trunc)
     metrics["truncated_frac"] = float(truncated_frac)
+    metrics["val_unk_token_count"] = int(val_unk_count)
+    metrics["val_unk_rate"] = float(val_unk_rate)
+    metrics["optimizer_steps"] = int(optimizer_steps)
+    metrics["microbatch_steps"] = int(microbatch_steps)
+    mean_opt, std_opt = _token_step_stats(optimizer_token_counts)
+    mean_micro, _ = _token_step_stats(microbatch_token_counts)
+    metrics["mean_tokens_per_optimizer_step"] = float(mean_opt)
+    metrics["std_tokens_per_optimizer_step"] = float(std_opt)
+    metrics["mean_tokens_per_microbatch"] = float(mean_micro)
     if getattr(args, "save_predictions", False):
         metrics["_per_mol"] = per_mol
     return metrics
@@ -1506,13 +1770,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Comma-separated regression target override, e.g. gap,mu,r2,u0.")
     p.add_argument("--preset", default="tiny")
     p.add_argument("--max-seq-len", type=int, default=256)
-    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--batch-size", type=int, default=32,
+                   help="Microbatch size in molecules (also the VRAM cap under --batch-tokens).")
+    p.add_argument("--batch-tokens", type=int, default=None,
+                   help="If set, accumulate microbatches until >= this many non-padding "
+                        "training tokens before each optimizer step.")
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--weight-decay", type=float, default=0.01)
+    p.add_argument("--dropout", type=float, default=None,
+                   help="Dropout probability; default 0.0 for --smoke-test else 0.1.")
     p.add_argument("--lr-schedule", choices=["cosine", "constant"], default="cosine",
                    help="Learning-rate schedule: linear warmup + cosine decay, or constant.")
     p.add_argument("--warmup-frac", type=float, default=0.05,
                    help="Fraction of total steps spent in linear warmup (0.1x -> 1.0x LR).")
-    p.add_argument("--max-steps", type=int, default=None)
+    p.add_argument("--max-steps", type=int, default=None,
+                   help="Optimizer-step budget (None -> iso-FLOPs / wall-clock only).")
     p.add_argument("--val-frac", type=float, default=0.1)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--freeze-encoder", action="store_true")
@@ -1527,6 +1799,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Fail if the truncated sequence fraction exceeds this (default 0.5%%).")
     p.add_argument("--allow-truncation", action="store_true",
                    help="Downgrade the truncation guard to a warning.")
+    p.add_argument("--allow-incomplete-flops", action="store_true",
+                   help="Permit stopping on --budget-sec/--max-steps before reaching the "
+                        "iso-FLOPs budget (deliberate debugging only).")
     p.add_argument("--require-real-data", action="store_true",
                    help="Fail loudly if the loaded data would be synthetic.")
     p.add_argument("--allow-synthetic-data", action="store_true",
@@ -1659,6 +1934,11 @@ CONFIG_HASH_FIELDS = (
     "iso_flops",
     "seed",
     "max_seq_len",
+    "lr",
+    "warmup_frac",
+    "weight_decay",
+    "dropout",
+    "batch_tokens",
     "lr_schedule",
     "data_fingerprint",
 )
@@ -1706,6 +1986,11 @@ def compute_config_hash(args, dataset_name: str) -> str:
         "iso_flops": getattr(args, "iso_flops", None),
         "seed": int(getattr(args, "seed", 0)),
         "max_seq_len": int(getattr(args, "max_seq_len", 0)),
+        "lr": float(getattr(args, "lr", 0.0)),
+        "warmup_frac": float(getattr(args, "warmup_frac", 0.0)),
+        "weight_decay": float(getattr(args, "weight_decay", 0.01)),
+        "dropout": getattr(args, "dropout", None),
+        "batch_tokens": getattr(args, "batch_tokens", None),
         "lr_schedule": str(getattr(args, "lr_schedule", "cosine")),
         "data_fingerprint": _data_fingerprint(
             getattr(args, "data_path", None), getattr(args, "val_path", None)
@@ -1801,6 +2086,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.batch_size = min(int(args.batch_size), 8)
         if args.max_steps is None:
             args.max_steps = 4
+    if args.dropout is None:
+        args.dropout = 0.0 if args.smoke_test else 0.1
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.time()
@@ -1851,7 +2138,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise RuntimeError("classical_xgb requires a QM9-style target table")
             metrics = run_classical(args, train_s, train_t, val_s, val_t)
         else:
-            codec = TokenCodec(args.tokenizer)
+            codec = TokenCodec(args.tokenizer, seed=args.seed)
             codec.build_vocab(train_s)
             if args.task in REGRESSION_TASKS:
                 assert train_t is not None and val_t is not None
@@ -1874,7 +2161,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     metrics.setdefault("amp_dtype", "none")
     metrics.setdefault("grad_accum_steps", int(resolve_grad_accum_steps(args)))
     metrics.setdefault("truncated_count", 0)
+    metrics.setdefault("train_truncated_count", 0)
+    metrics.setdefault("val_truncated_count", 0)
     metrics.setdefault("truncated_frac", 0.0)
+    metrics.setdefault("val_unk_token_count", 0)
+    metrics.setdefault("val_unk_rate", 0.0)
+    metrics.setdefault("optimizer_steps", 0)
+    metrics.setdefault("microbatch_steps", 0)
+    metrics.setdefault("mean_tokens_per_optimizer_step", 0.0)
+    metrics.setdefault("std_tokens_per_optimizer_step", 0.0)
+    metrics.setdefault("mean_tokens_per_microbatch", 0.0)
+    metrics.setdefault("batch_tokens", int(getattr(args, "batch_tokens", 0) or 0))
+    metrics.setdefault("weight_decay", float(getattr(args, "weight_decay", 0.01)))
 
     run_name = _run_name(args)
     wall_sec = float(time.time() - t_start)
