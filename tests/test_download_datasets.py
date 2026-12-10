@@ -311,6 +311,43 @@ def test_deduplicate_qm9_preserves_stereoisomers() -> None:
     }
 
 
+def test_deduplicate_qm9_drops_tautomers_same_inchikey() -> None:
+    connectivity = "WHUUTDBJXJRKMK"
+    tautomer_key = connectivity + "-AAAAAA-NA"
+    records = [
+        _synthetic_qm9_record(1, "C[C@H](N)C(=O)O", tautomer_key, connectivity),
+        # Different canonical SMILES but identical full InChIKey: a
+        # tautomer/resonance duplicate that must be dropped.
+        _synthetic_qm9_record(2, "C[C@H](N)C(O)=O", tautomer_key, connectivity),
+        # Distinct stereoisomers: same 14-char connectivity block, different
+        # second InChIKey block and different isomeric canonical SMILES.
+        _synthetic_qm9_record(3, "C[C@@H](N)C(=O)O", connectivity + "-BBBBBB-NA", connectivity),
+        _synthetic_qm9_record(4, "C[C@@H](O)C(=O)O", connectivity + "-CCCCCC-NA", connectivity),
+    ]
+    unique, duplicates = dd._deduplicate_qm9(records)
+    assert duplicates == 1
+    assert len(unique) == 3
+    assert {record["mol_id"] for record in unique} == {1, 3, 4}
+
+
+def test_load_qm9_csv_converts_hartree_to_ev(tmp_path: Path) -> None:
+    csv_path = tmp_path / "gdb9.sdf.csv"
+    csv_path.write_text(
+        "index,smiles,mu,alpha,homo,lumo,gap,r2,u0,u,h,g,cv,zpve\n"
+        "1,CCO,1.5,35.0,-0.25,-0.05,0.20,50.0,-400.0,-399.9,-399.8,-399.9,20.0,0.10\n",
+        encoding="utf-8",
+    )
+    targets_by_id, smiles_by_id, _meta = dd.load_qm9_csv(csv_path)
+    targets = targets_by_id[1]
+    assert smiles_by_id[1] == "CCO"
+    raw = {"homo": -0.25, "lumo": -0.05, "gap": 0.20}
+    for orbital, hartree in raw.items():
+        assert targets[f"{orbital}_ha"] == pytest.approx(hartree)
+        assert targets[orbital] == pytest.approx(dd.ha_to_ev(hartree))
+        assert not np.isnan(targets[orbital])
+        assert not np.isnan(targets[f"{orbital}_ha"])
+
+
 def test_offline_stereoisomers_preserved_and_connectivity_grouped(offline_build) -> None:
     data_dir, _config, manifest = offline_build
     files = manifest["datasets"]["qm9"]["splits"]["scaffold"]["files"]
