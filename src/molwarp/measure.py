@@ -32,10 +32,23 @@ __all__ = [
     "align_atoms_to_tokens",
     "compute_boltzmann_3d_distances",
     "compute_distortion",
+    "molwarp_distortion_W",
+    "MOLWARP_W_BETA",
+    "MOLWARP_W_RHO",
+    "MOLWARP_W_LAM",
 ]
 
 # R * T at 298.15 K in kcal/mol (R = 0.00198720425864083 kcal mol^-1 K^-1).
 KB_T_KCAL = 0.00198720425864083 * 298.15
+
+# ---------------------------------------------------------------------------
+# Frozen Stage 3 MolWarp Spatial Distortion Functional W* (MATH_SPEC Sec. 5).
+# These three constants are the only tunable numbers; the integer exponents
+# (pair-weight power 4 and rational power 2) are structural choices.
+# ---------------------------------------------------------------------------
+MOLWARP_W_BETA = 4.0  # ring-bond topological criticality multiplier
+MOLWARP_W_RHO = 1.1  # characteristic token horizon of the rational Pade stretch
+MOLWARP_W_LAM = 5.0  # unified coupling scale (3D folding + linear 2D stretch)
 
 # Tokens that carry grammar/control meaning but emit no atoms.  They still
 # occupy token positions (and therefore inflate token-space distances), but are
@@ -655,7 +668,11 @@ def _reorder_cached(
 
 
 def compute_boltzmann_3d_distances(
-    mol: Chem.Mol | str, n_confs: int = 5, seed: int = 42
+    mol: Chem.Mol | str,
+    n_confs: int = 5,
+    seed: int = 42,
+    *,
+    conformer_cache: dict[Any, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute Boltzmann-averaged heavy-atom distances at 298.15 K.
 
@@ -663,6 +680,11 @@ def compute_boltzmann_3d_distances(
     ``n_confs`` conformers are generated deterministically with ETKDGv3
     (``randomSeed=seed``), minimised with MMFF94s (UFF fallback), and combined
     using numerically stable log-sum-exp Boltzmann weights.
+
+    An optional ``conformer_cache`` mapping (any dict-like object keyed by
+    ``(canonical_smiles, n_confs, seed)`` and holding the internal ensemble
+    records with ``ref_ranks``) is consulted before the module-level cache; this
+    lets Track A share a persisted deterministic cache across processes.
 
     Returns a dictionary with ``heavy_indices``, ``mean_distances``,
     ``variances``, ``energies``, ``weights`` and ``num_conformers``.  Arrays are
@@ -677,17 +699,30 @@ def compute_boltzmann_3d_distances(
     canonical = _canonical_smiles(mol)
     key = (canonical, int(n_confs), int(seed))
 
-    cached = _CONFORMER_CACHE.get(key)
-    if cached is not None:
-        reordered = _reorder_cached(cached, mol, _heavy_indices(mol))
-        if reordered is not None:
-            return reordered
+    stores: list[Any] = []
+    if conformer_cache is not None:
+        stores.append(conformer_cache)
+    stores.append(_CONFORMER_CACHE)
+    for store in stores:
+        try:
+            cached = store.get(key)
+        except Exception:  # noqa: BLE001 - tolerate exotic mapping objects
+            cached = None
+        if cached is not None:
+            reordered = _reorder_cached(cached, mol, _heavy_indices(mol))
+            if reordered is not None:
+                return reordered
 
     reference = Chem.MolFromSmiles(canonical) if canonical else Chem.Mol(mol)
     if reference is None:
         reference = Chem.Mol(mol)
     ensemble = _generate_ensemble(reference, n_confs, seed)
     _CONFORMER_CACHE[key] = ensemble
+    if conformer_cache is not None and conformer_cache is not _CONFORMER_CACHE:
+        try:
+            conformer_cache[key] = ensemble
+        except Exception:  # noqa: BLE001 - cache may be read-only
+            pass
 
     reordered = _reorder_cached(ensemble, mol, _heavy_indices(mol))
     if reordered is not None:
@@ -698,6 +733,278 @@ def compute_boltzmann_3d_distances(
     direct = _generate_ensemble(mol, n_confs, seed)
     direct.pop("ref_ranks", None)
     return direct
+
+
+# ---------------------------------------------------------------------------
+# Section 5: frozen MolWarp Spatial Distortion Functional W*
+# ---------------------------------------------------------------------------
+
+
+def _heavy_local_graph(
+    mol: Chem.Mol,
+) -> tuple[
+    list[int],
+    dict[int, int],
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+]:
+    """Return the heavy-atom graph relabelled contiguously ``0..n-1``.
+
+    Matches the ``graph_data`` contract of ``autoresearch/eval_stage3_metric.py``:
+    ``edges`` are local ``(a, b)`` index pairs, together with ring flags, bond
+    orders, and the ``-1``-for-disconnected shortest-hop matrix ``dist_2d``.
+    """
+    heavy = _heavy_indices(mol)
+    local = {atom: idx for idx, atom in enumerate(heavy)}
+    n = len(heavy)
+    edge_list: list[tuple[int, int]] = []
+    ring_flags: list[bool] = []
+    bond_orders: list[float] = []
+    adjacency: list[list[int]] = [[] for _ in range(n)]
+    for bond in mol.GetBonds():
+        u = bond.GetBeginAtomIdx()
+        v = bond.GetEndAtomIdx()
+        if u not in local or v not in local:
+            continue
+        a, b = local[u], local[v]
+        edge_list.append((a, b))
+        adjacency[a].append(b)
+        adjacency[b].append(a)
+        ring_flags.append(bool(bond.IsInRing()))
+        bond_orders.append(float(bond.GetBondTypeAsDouble()))
+
+    dist = np.full((n, n), -1, dtype=np.int64)
+    for source in range(n):
+        dist[source] = np.asarray(_bfs_distances(adjacency, source), dtype=np.int64)
+
+    edges = (
+        np.asarray(edge_list, dtype=np.int64)
+        if edge_list
+        else np.zeros((0, 2), dtype=np.int64)
+    )
+    return (
+        heavy,
+        local,
+        edges,
+        np.asarray(ring_flags, dtype=bool),
+        np.asarray(bond_orders, dtype=np.float64),
+        dist,
+    )
+
+
+def _aligned_r_bar(
+    ensemble: dict[str, Any], heavy: Sequence[int]
+) -> np.ndarray:
+    """Align an ensemble's mean-distance matrix to ``heavy`` (input order)."""
+    n = len(heavy)
+    if ensemble is None or n == 0:
+        return np.zeros((n, n), dtype=np.float64)
+    mean = np.asarray(ensemble["mean_distances"], dtype=np.float64)
+    ensemble_heavy = list(ensemble["heavy_indices"])
+    if ensemble_heavy == list(heavy):
+        r_bar = mean
+    else:
+        position = {atom: idx for idx, atom in enumerate(ensemble_heavy)}
+        try:
+            order = [position[atom] for atom in heavy]
+        except KeyError:
+            return np.zeros((n, n), dtype=np.float64)
+        r_bar = mean[np.ix_(order, order)]
+    r_bar = np.nan_to_num(r_bar, nan=0.0, posinf=0.0, neginf=0.0)
+    r_bar = np.maximum(r_bar, 0.0)
+    # Match the float32 distance-matrix contract of eval_stage3_metric.
+    return np.asarray(r_bar, dtype=np.float32).astype(np.float64)
+
+
+def _molwarp_w_from_arrays(
+    n_atoms: int,
+    seq_len: int,
+    token_pos: np.ndarray,
+    edges: np.ndarray,
+    edge_is_ring: np.ndarray,
+    edge_bond_order: np.ndarray,
+    dist_2d: np.ndarray,
+    r_bar: np.ndarray,
+    beta: float,
+    rho: float,
+    lam: float,
+) -> dict[str, float]:
+    """Exact finite-array kernel for :func:`molwarp_distortion_W`."""
+    zero = {
+        "molwarp_distortion_W": 0.0,
+        "molwarp_w_2d": 0.0,
+        "molwarp_w_3d": 0.0,
+    }
+    if n_atoms <= 1 or seq_len <= 1:
+        return zero
+
+    beta = float(beta)
+    rho = float(rho)
+    lam = float(lam)
+    if not math.isfinite(rho) or rho <= 0.0:
+        return zero
+
+    token_pos = np.asarray(token_pos, dtype=np.float64)
+    rho_sq = rho * rho
+
+    numerator_2d = 0.0
+    denominator_2d = 0.0
+    edges = np.asarray(edges)
+    if edges.ndim == 2 and edges.shape[0] > 0:
+        u = edges[:, 0].astype(np.int64)
+        v = edges[:, 1].astype(np.int64)
+        ring = np.asarray(edge_is_ring, dtype=bool)
+        order = np.asarray(edge_bond_order, dtype=np.float64)
+        edge_weight = (1.0 + beta * ring.astype(np.float64)) * np.maximum(order, 1.0)
+        delta = np.maximum(0.0, np.abs(token_pos[u] - token_pos[v]) - 1.0)
+        delta_sq = delta * delta
+        linear = delta / (delta + rho)
+        quadratic = delta_sq / (delta_sq + rho_sq)
+        phi = np.where(ring, linear, quadratic + lam * linear)
+        numerator_2d = float(np.sum(edge_weight * phi))
+        denominator_2d = float(np.sum(edge_weight))
+
+    numerator_3d = 0.0
+    denominator_3d = 0.0
+    r_bar = np.asarray(r_bar, dtype=np.float64)
+    upper = np.triu_indices(n_atoms, 1)
+    hop = np.asarray(dist_2d)[upper].astype(np.float64)
+    radius = r_bar[upper]
+    mask = (hop >= 2.0) & (radius > 1e-6) & np.isfinite(radius)
+    if np.any(mask):
+        a = upper[0][mask]
+        b = upper[1][mask]
+        hop_f = hop[mask]
+        radius_f = np.maximum(radius[mask], 1e-6)
+        pair_weight = lam * (hop_f / radius_f) ** 4
+        pair_delta = np.maximum(0.0, np.abs(token_pos[a] - token_pos[b]) - 1.0)
+        pair_sq = pair_delta * pair_delta
+        pair_phi = pair_sq / (pair_sq + rho_sq)
+        numerator_3d = float(np.sum(pair_weight * pair_phi))
+        denominator_3d = float(np.sum(pair_weight))
+
+    energy_2d = numerator_2d / denominator_2d if denominator_2d > 0.0 else 0.0
+    energy_3d = numerator_3d / denominator_3d if denominator_3d > 0.0 else 0.0
+    w_2d = energy_2d / (1.0 + energy_2d) if denominator_2d > 0.0 else 0.0
+    w_3d = energy_3d / (1.0 + energy_3d) if denominator_3d > 0.0 else 0.0
+
+    numerator = numerator_2d + numerator_3d
+    denominator = denominator_2d + denominator_3d
+    if denominator <= 0.0 or not math.isfinite(numerator) or numerator < 0.0:
+        w = 0.0
+    else:
+        w = numerator / (numerator + denominator)
+        if not math.isfinite(w):
+            w = 0.0
+    w = float(min(1.0, max(0.0, w)))
+    return {
+        "molwarp_distortion_W": w,
+        "molwarp_w_2d": float(w_2d),
+        "molwarp_w_3d": float(w_3d),
+    }
+
+
+def molwarp_distortion_W(
+    mol: Chem.Mol | str,
+    tokens: Sequence[str] | str,
+    *,
+    atom_token_pos: Sequence[int] | None = None,
+    conformer_cache: dict[Any, Any] | None = None,
+    n_confs: int = 5,
+    beta: float = MOLWARP_W_BETA,
+    rho: float = MOLWARP_W_RHO,
+    lam: float = MOLWARP_W_LAM,
+    r_bar_all: np.ndarray | None = None,
+    seed: int = 42,
+) -> dict[str, float]:
+    """Frozen MolWarp Spatial Distortion Functional ``W*`` (MATH_SPEC Sec. 5).
+
+    Implements exactly the rational Spectral-Conformational Pade partition
+    of ``autoresearch/candidate_metric.py`` (``a8a7d26``):
+
+    ``W* = N / (N + D)`` with a 2D covalent channel and a 3D Boltzmann folding
+    channel.  Returns ``{"molwarp_distortion_W", "molwarp_w_2d",
+    "molwarp_w_3d"}``; single-atom and edgeless graphs return ``0.0``.
+
+    ``atom_token_pos`` may be indexed either by heavy-atom local order
+    (``0..n-1``) or by the input RDKit atom index (length ``mol.GetNumAtoms()``);
+    when omitted it is computed via :func:`align_atoms_to_tokens`.
+    ``r_bar_all`` (if supplied, in local heavy order) bypasses conformer
+    generation and is used verbatim for exact candidate-metric parity.
+    """
+    mol = _as_mol(mol)
+    token_list = _normalise_tokens(tokens)
+    seq_len = len(token_list)
+
+    heavy, _local, edges, edge_is_ring, edge_bond_order, dist_2d = (
+        _heavy_local_graph(mol)
+    )
+    n_atoms = len(heavy)
+
+    if n_atoms <= 1 or seq_len <= 1:
+        return {
+            "molwarp_distortion_W": 0.0,
+            "molwarp_w_2d": 0.0,
+            "molwarp_w_3d": 0.0,
+        }
+
+    if atom_token_pos is not None:
+        positions = np.asarray(atom_token_pos)
+        if positions.ndim != 1:
+            raise ValueError("atom_token_pos must be a 1-D sequence.")
+        if positions.shape[0] == mol.GetNumAtoms() and positions.shape[0] != n_atoms:
+            token_pos = np.asarray(
+                [positions[atom] for atom in heavy], dtype=np.float64
+            )
+        elif positions.shape[0] == n_atoms:
+            token_pos = np.asarray(positions, dtype=np.float64)
+        else:
+            raise ValueError(
+                "atom_token_pos length must equal the heavy-atom count or the "
+                "total atom count."
+            )
+    else:
+        alignment = align_atoms_to_tokens(mol, token_list)
+        token_pos = np.asarray(
+            [alignment["token_index"][atom] for atom in heavy], dtype=np.float64
+        )
+
+    if r_bar_all is not None:
+        r_bar = np.asarray(r_bar_all, dtype=np.float64)
+        if r_bar.shape != (n_atoms, n_atoms):
+            raise ValueError("r_bar_all must have shape (num_heavy_atoms, num_heavy_atoms).")
+        r_bar = np.nan_to_num(r_bar, nan=0.0, posinf=0.0, neginf=0.0)
+        r_bar = np.maximum(r_bar, 0.0)
+    else:
+        try:
+            ensemble = compute_boltzmann_3d_distances(
+                mol,
+                n_confs=n_confs,
+                seed=seed,
+                conformer_cache=conformer_cache,
+            )
+        except Exception:  # noqa: BLE001 - degrade cleanly to a 2D-only score
+            ensemble = None
+        if ensemble is None:
+            r_bar = np.zeros((n_atoms, n_atoms), dtype=np.float64)
+        else:
+            r_bar = _aligned_r_bar(ensemble, heavy)
+
+    return _molwarp_w_from_arrays(
+        n_atoms,
+        seq_len,
+        token_pos,
+        edges,
+        edge_is_ring,
+        edge_bond_order,
+        dist_2d,
+        r_bar,
+        beta,
+        rho,
+        lam,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -767,13 +1074,14 @@ def compute_distortion(
     seed: int = 42,
     conformer_cache: dict[Any, Any] | None = None,
 ) -> dict[str, float]:
-    """Compute all twelve Track A spatial-distortion metrics.
+    """Compute all Track A spatial-distortion metrics plus frozen ``W*``.
 
     See ``docs/MATH_SPEC.md`` Sections 3--5.  The returned mapping always
-    contains the required keys and finite, bounded values.
+    contains the required keys and finite, bounded values.  The frozen Stage 3
+    MolWarp functional is reported as ``molwarp_distortion_W`` together with its
+    ``molwarp_w_2d`` and ``molwarp_w_3d`` free-energy components; all legacy
+    keys and values are preserved exactly.
     """
-    del conformer_cache  # accepted for API compatibility; module cache is used
-
     mol = _as_mol(mol)
     token_list = _normalise_tokens(tokens)
     alignment = align_atoms_to_tokens(mol, token_list)
@@ -843,9 +1151,12 @@ def compute_distortion(
     # --- 3D Boltzmann distortion ------------------------------------------
     boltzmann_3d_distortion = 0.0
     num_3d_contacts = 0
+    distance_matrix: np.ndarray | None = None
     heavy_position = {atom_idx: pos for pos, atom_idx in enumerate(heavy)}
     try:
-        ensemble = compute_boltzmann_3d_distances(mol, n_confs=n_confs, seed=seed)
+        ensemble = compute_boltzmann_3d_distances(
+            mol, n_confs=n_confs, seed=seed, conformer_cache=conformer_cache
+        )
         mean_distances = np.asarray(ensemble["mean_distances"], dtype=float)
         ensemble_heavy = list(ensemble["heavy_indices"])
     except Exception:  # noqa: BLE001 - cleanly degrade to a 2D-only score
@@ -920,7 +1231,54 @@ def compute_distortion(
 
     fertility = L / max(n, 1)
 
+    # --- Frozen MolWarp Spatial Distortion Functional W* (MATH_SPEC 5) -----
+    if n >= 2 and L > 1:
+        (
+            _w_heavy,
+            _w_local,
+            w_edges,
+            w_ring,
+            w_bond_order,
+            w_dist_2d,
+        ) = _heavy_local_graph(mol)
+        w_token_pos = np.asarray(
+            [token_index[atom] for atom in heavy], dtype=np.float64
+        )
+        if distance_matrix is not None:
+            w_r_bar = np.nan_to_num(
+                np.asarray(distance_matrix, dtype=np.float64),
+                nan=0.0,
+                posinf=0.0,
+                neginf=0.0,
+            )
+            w_r_bar = np.maximum(w_r_bar, 0.0)
+            w_r_bar = np.asarray(w_r_bar, dtype=np.float32).astype(np.float64)
+        else:
+            w_r_bar = np.zeros((n, n), dtype=np.float64)
+        w_metrics = _molwarp_w_from_arrays(
+            n,
+            L,
+            w_token_pos,
+            w_edges,
+            w_ring,
+            w_bond_order,
+            w_dist_2d,
+            w_r_bar,
+            MOLWARP_W_BETA,
+            MOLWARP_W_RHO,
+            MOLWARP_W_LAM,
+        )
+    else:
+        w_metrics = {
+            "molwarp_distortion_W": 0.0,
+            "molwarp_w_2d": 0.0,
+            "molwarp_w_3d": 0.0,
+        }
+
     return {
+        "molwarp_distortion_W": w_metrics["molwarp_distortion_W"],
+        "molwarp_w_2d": w_metrics["molwarp_w_2d"],
+        "molwarp_w_3d": w_metrics["molwarp_w_3d"],
         "norm_edge_span": _clip01(norm_edge_span),
         "norm_bandwidth": _clip01(norm_bandwidth),
         "boltzmann_3d_distortion": _clip01(boltzmann_3d_distortion),

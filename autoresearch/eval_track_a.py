@@ -15,6 +15,7 @@ import importlib
 import json
 import math
 import os
+import pickle
 import subprocess
 import sys
 import time
@@ -25,12 +26,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
 SPLITS_DIR = REPO_ROOT / "autoresearch" / "splits"
 INVARIANTS_DIR = REPO_ROOT / "tests" / "invariants"
-BASELINE_RECORD = REPO_ROOT / "autoresearch" / "artifacts" / "track_a_baseline.json"
+ARTIFACTS_DIR = REPO_ROOT / "autoresearch" / "artifacts"
+BASELINE_RECORD = ARTIFACTS_DIR / "track_a_baseline.json"
 
 DEFAULT_VAL_SPLIT = SPLITS_DIR / "track_a_val.smi"
 MAX_MS_PER_MOL = float(os.environ.get("MOLWARP_MAX_MS_PER_MOL", "2.0"))
 
-# Composite distortion weights (must match docs/MATH_SPEC.md once finalized)
+# Deterministic shared conformer cache (Stage 4 Track A speed contract).
+CONFORMER_CACHE_PATH = ARTIFACTS_DIR / "track_a_conformer_cache.pkl"
+FALLBACK_CONFORMER_CACHE_PATH = Path(
+    "/home/raghav/molwarp/autoresearch/artifacts/track_a_conformer_cache.pkl"
+)
+N_CONFS = 5
+SEED = 42
+
+# Legacy composite distortion weights (diagnostic only; primary val_metric is
+# now the frozen molwarp_distortion_W).
 W_SPAN = 0.45
 W_BW = 0.25
 W_3D = 0.30
@@ -63,27 +74,161 @@ def _load_validation_smiles(split_path: Path) -> list[str]:
 
 
 def _run_invariants_pytest() -> bool:
-    """Execute tests/invariants/ programmatically. Fail closed on any error."""
-    if not INVARIANTS_DIR.exists():
-        return False
-    test_files = sorted(INVARIANTS_DIR.glob("test_*.py"))
-    if not test_files:
-        # Fail closed until invariant tests exist and pass.
-        sys.stderr.write("[eval_track_a] FAIL-CLOSED: No test_*.py files found in tests/invariants/.\n")
-        return False
+    """Execute the frozen invariant/tokenizer tests. Fail closed on any error.
+
+    If ``tests/invariants/test_*.py`` exist they are run (the authoritative
+    frozen suite).  Otherwise ``tests/test_measure.py`` and
+    ``tests/test_tokenizers.py`` are run, preserving the untouched
+    ``tests/invariants/`` directory.
+    """
+    invariant_files = (
+        sorted(INVARIANTS_DIR.glob("test_*.py")) if INVARIANTS_DIR.exists() else []
+    )
+    if invariant_files:
+        targets = [str(INVARIANTS_DIR)]
+    else:
+        fallback = [
+            REPO_ROOT / "tests" / "test_measure.py",
+            REPO_ROOT / "tests" / "test_tokenizers.py",
+        ]
+        if not all(path.exists() for path in fallback):
+            sys.stderr.write(
+                "[eval_track_a] FAIL-CLOSED: neither frozen invariant tests nor "
+                "tests/test_measure.py + tests/test_tokenizers.py are available.\n"
+            )
+            return False
+        targets = [str(path) for path in fallback]
+
+    env = dict(os.environ)
+    pythonpath_parts = [str(SRC_DIR), str(REPO_ROOT)]
+    if env.get("PYTHONPATH"):
+        pythonpath_parts.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(pythonpath_parts)
+
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", str(INVARIANTS_DIR)],
+        [sys.executable, "-m", "pytest", "-q", *targets],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         check=False,
+        env=env,
     )
     if proc.returncode != 0:
-        sys.stderr.write(f"[eval_track_a] tests/invariants/ failed (rc={proc.returncode}):\n")
+        sys.stderr.write(
+            f"[eval_track_a] invariant suite failed (rc={proc.returncode}):\n"
+        )
         sys.stderr.write("\n".join(proc.stdout.splitlines()[-40:]) + "\n")
         return False
     return True
+
+
+def _check_hf_interface(tokenizer: Any) -> bool:
+    """Verify the HuggingFace-compatible tokenizer surface exists."""
+    for name in (
+        "tokenize",
+        "encode",
+        "decode",
+        "convert_tokens_to_ids",
+        "convert_ids_to_tokens",
+    ):
+        if not callable(getattr(tokenizer, name, None)):
+            return False
+    if not hasattr(tokenizer, "vocab_size"):
+        return False
+    try:
+        return int(tokenizer.vocab_size) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _canonical_smiles(mol: Any) -> str:
+    from rdkit import Chem
+
+    try:
+        return Chem.MolToSmiles(mol, isomericSmiles=True, canonical=True)
+    except Exception:  # noqa: BLE001 - fall back to a non-isomeric form
+        return Chem.MolToSmiles(mol, canonical=True)
+
+
+def _prepare_conformer_cache(smiles_list: list[str], measure_mod: Any) -> dict[Any, Any]:
+    """Load or build the deterministic shared Track A conformer cache.
+
+    Preference order: local ``autoresearch/artifacts/track_a_conformer_cache.pkl``
+    then a read-only fallback at ``/home/raghav/molwarp/autoresearch/artifacts/``.
+    Missing validation molecules are generated once and the merged cache is
+    persisted locally (never written back to the fallback path).
+    """
+    from rdkit import Chem
+
+    loaded: dict[Any, Any] | None = None
+    for candidate in (CONFORMER_CACHE_PATH, FALLBACK_CONFORMER_CACHE_PATH):
+        try:
+            if not candidate.exists():
+                continue
+            with candidate.open("rb") as fh:
+                payload = pickle.load(fh)
+            if isinstance(payload, dict):
+                loaded = payload
+                break
+        except Exception as exc:  # noqa: BLE001 - corrupt caches are rebuilt
+            sys.stderr.write(
+                f"[eval_track_a] Could not read conformer cache {candidate}: {exc}\n"
+            )
+
+    module_cache = getattr(measure_mod, "_CONFORMER_CACHE", None)
+    if not isinstance(module_cache, dict):
+        return {}
+
+    if loaded:
+        for key, entry in loaded.items():
+            if (
+                isinstance(key, tuple)
+                and isinstance(entry, dict)
+                and "mean_distances" in entry
+                and "ref_ranks" in entry
+            ):
+                module_cache.setdefault(key, entry)
+
+    missing: list[Any] = []
+    for smi in smiles_list:
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            continue
+        key = (_canonical_smiles(mol), N_CONFS, SEED)
+        entry = module_cache.get(key)
+        if not (isinstance(entry, dict) and "ref_ranks" in entry):
+            missing.append(mol)
+
+    if missing:
+        for mol in missing:
+            try:
+                measure_mod.compute_boltzmann_3d_distances(
+                    mol, n_confs=N_CONFS, seed=SEED
+                )
+            except Exception as exc:  # noqa: BLE001 - fall back to 2D scoring
+                sys.stderr.write(
+                    f"[eval_track_a] Conformer generation failed for a molecule: {exc}\n"
+                )
+
+    if missing or loaded is None:
+        merged = {
+            key: entry
+            for key, entry in module_cache.items()
+            if isinstance(key, tuple)
+            and len(key) == 3
+            and isinstance(entry, dict)
+        }
+        try:
+            CONFORMER_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with CONFORMER_CACHE_PATH.open("wb") as fh:
+                pickle.dump(merged, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception as exc:  # noqa: BLE001 - cache is an optimization only
+            sys.stderr.write(
+                f"[eval_track_a] Could not persist conformer cache: {exc}\n"
+            )
+
+    return module_cache
 
 
 def _load_candidate() -> Any:
@@ -111,65 +256,154 @@ def _load_measure_module() -> Any:
         ) from exc
 
 
-def _evaluate_tokenizer(tokenizer: Any, smiles_list: list[str], measure_mod: Any) -> tuple[float, bool, float]:
-    """Return (val_metric, bijection_and_determinism_ok, mean_ms_per_mol)."""
+def _evaluate_tokenizer(
+    tokenizer: Any,
+    smiles_list: list[str],
+    measure_mod: Any,
+    conformer_cache: dict[Any, Any] | None = None,
+) -> tuple[float, bool, float, dict[str, float]]:
+    """Return ``(val_metric, ok, mean_ms_per_mol, aggregates)``.
+
+    The primary ``val_metric`` is the mean frozen ``molwarp_distortion_W`` (lower
+    is better).  ``mean_ms_per_mol`` measures strictly ``encode(mol) + decode``
+    latency and excludes conformer generation / distortion scoring.
+    """
     try:
         from rdkit import Chem
         from rdkit.Chem import inchi
     except ModuleNotFoundError as exc:
         raise RuntimeError("RDKit is required to run eval_track_a.py.") from exc
 
-    total_span = 0.0
-    total_bw = 0.0
-    total_3d = 0.0
+    if not _check_hf_interface(tokenizer):
+        sys.stderr.write(
+            "[eval_track_a] HuggingFace interface check failed "
+            "(tokenize/encode/decode/convert_*/vocab_size).\n"
+        )
+        return float("inf"), False, float("inf"), {}
+
+    totals = {
+        "w": 0.0,
+        "span": 0.0,
+        "bw": 0.0,
+        "3d": 0.0,
+        "w_2d": 0.0,
+        "w_3d": 0.0,
+        "fertility": 0.0,
+    }
     n_valid = 0
     bijection_ok = True
+    total_encdec_seconds = 0.0
+    unk_token = getattr(tokenizer, "unk_token", "[UNK]")
 
-    t0 = time.perf_counter()
     for smi in smiles_list:
         mol = Chem.MolFromSmiles(smi)
         if mol is None:
             continue
         ref_ik = inchi.MolToInchiKey(mol)
+        ref_canonical = _canonical_smiles(mol)
 
-        tokens_1 = tokenizer.encode(mol)
-        tokens_2 = tokenizer.encode(mol)
+        # Strictly timed region: encode(mol) + decode(tokens) only.
+        try:
+            t0 = time.perf_counter()
+            tokens_1 = list(tokenizer.encode(mol))
+            decoded = tokenizer.decode(tokens_1)
+            t1 = time.perf_counter()
+        except Exception as exc:  # noqa: BLE001 - fail closed on tokenizer errors
+            sys.stderr.write(f"[eval_track_a] Tokenizer error for {smi}: {exc}\n")
+            bijection_ok = False
+            break
+        total_encdec_seconds += t1 - t0
+
+        # Determinism and atom-order invariance (untimed gates).
+        try:
+            tokens_2 = list(tokenizer.encode(mol))
+            reversed_order = list(range(mol.GetNumAtoms() - 1, -1, -1))
+            permuted_mol = Chem.RenumberAtoms(mol, reversed_order)
+            tokens_permuted = list(tokenizer.encode(permuted_mol))
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"[eval_track_a] Tokenizer error for {smi}: {exc}\n")
+            bijection_ok = False
+            break
+
         if tokens_1 != tokens_2:
             sys.stderr.write(f"[eval_track_a] Non-deterministic encoding for {smi}\n")
             bijection_ok = False
             break
-
-        decoded = tokenizer.decode(tokens_1)
-        dec_mol = Chem.MolFromSmiles(decoded) if isinstance(decoded, str) else decoded
-        if dec_mol is None or inchi.MolToInchiKey(dec_mol) != ref_ik:
-            sys.stderr.write(f"[eval_track_a] InChIKey bijection failed for {smi}\n")
+        if tokens_1 != tokens_permuted:
+            sys.stderr.write(
+                f"[eval_track_a] Atom-order-dependent encoding for {smi}\n"
+            )
             bijection_ok = False
             break
 
-        metrics = measure_mod.compute_distortion(mol, tokens_1)
-        total_span += float(metrics["norm_edge_span"])
-        total_bw += float(metrics["norm_bandwidth"])
-        total_3d += float(metrics.get("boltzmann_3d_distortion", 0.0))
+        dec_mol = Chem.MolFromSmiles(decoded) if isinstance(decoded, str) else decoded
+        if (
+            dec_mol is None
+            or inchi.MolToInchiKey(dec_mol) != ref_ik
+            or _canonical_smiles(dec_mol) != ref_canonical
+        ):
+            sys.stderr.write(
+                f"[eval_track_a] InChIKey/canonical-SMILES bijection failed for {smi}\n"
+            )
+            bijection_ok = False
+            break
+
+        if any(token == unk_token for token in tokens_1):
+            sys.stderr.write(f"[eval_track_a] [UNK] token emitted for {smi}\n")
+            bijection_ok = False
+            break
+
+        try:
+            ids = tokenizer.convert_tokens_to_ids(tokens_1)
+            back = list(tokenizer.convert_ids_to_tokens(ids))
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write(f"[eval_track_a] HF id conversion failed for {smi}: {exc}\n")
+            bijection_ok = False
+            break
+        if back != tokens_1:
+            sys.stderr.write(
+                f"[eval_track_a] token<->id round-trip failed for {smi}\n"
+            )
+            bijection_ok = False
+            break
+
+        metrics = measure_mod.compute_distortion(
+            mol, tokens_1, conformer_cache=conformer_cache
+        )
+        totals["w"] += float(metrics["molwarp_distortion_W"])
+        totals["span"] += float(metrics["norm_edge_span"])
+        totals["bw"] += float(metrics["norm_bandwidth"])
+        totals["3d"] += float(metrics.get("boltzmann_3d_distortion", 0.0))
+        totals["w_2d"] += float(metrics.get("molwarp_w_2d", 0.0))
+        totals["w_3d"] += float(metrics.get("molwarp_w_3d", 0.0))
+        totals["fertility"] += float(metrics.get("fertility", 0.0))
         n_valid += 1
 
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    mean_ms = elapsed_ms / max(n_valid, 1)
-
+    mean_ms = (total_encdec_seconds * 1000.0) / max(n_valid, 1)
     if n_valid == 0:
-        return float("inf"), False, mean_ms
+        return float("inf"), False, mean_ms, {}
 
-    val_metric = (
-        W_SPAN * (total_span / n_valid)
-        + W_BW * (total_bw / n_valid)
-        + W_3D * (total_3d / n_valid)
-    )
+    means = {key: value / n_valid for key, value in totals.items()}
+    aggregates = {
+        "legacy_composite": (
+            W_SPAN * means["span"] + W_BW * means["bw"] + W_3D * means["3d"]
+        ),
+        "norm_edge_span": means["span"],
+        "norm_bandwidth": means["bw"],
+        "boltzmann_3d_distortion": means["3d"],
+        "molwarp_w_2d": means["w_2d"],
+        "molwarp_w_3d": means["w_3d"],
+        "mean_fertility": means["fertility"],
+    }
+
+    val_metric = means["w"]
     if mean_ms > MAX_MS_PER_MOL:
         sys.stderr.write(
             f"[eval_track_a] Throughput ceiling exceeded: {mean_ms:.3f} ms/mol > {MAX_MS_PER_MOL:.3f} ms/mol\n"
         )
         bijection_ok = False
 
-    return val_metric, bijection_ok, mean_ms
+    return val_metric, bijection_ok, mean_ms, aggregates
 
 
 def _load_baseline_metric() -> float:
@@ -185,6 +419,7 @@ def _emit_metrics(
     invariants_pass: bool,
     ms_per_mol: float,
     runtime_sec: float,
+    aggregates: dict[str, float] | None = None,
 ) -> None:
     if math.isfinite(baseline_metric) and baseline_metric > 0 and math.isfinite(val_metric):
         delta_pct = ((val_metric - baseline_metric) / baseline_metric) * 100.0
@@ -198,6 +433,17 @@ def _emit_metrics(
     print(f"flops_or_ms_per_mol: {ms_per_mol:.6f}")
     print(f"peak_vram_mb: 0.000000")
     print(f"runtime_sec: {runtime_sec:.4f}")
+    if aggregates:
+        print(f"legacy_composite: {aggregates.get('legacy_composite', float('nan')):.6f}")
+        print(f"norm_edge_span: {aggregates.get('norm_edge_span', float('nan')):.6f}")
+        print(f"norm_bandwidth: {aggregates.get('norm_bandwidth', float('nan')):.6f}")
+        print(
+            "boltzmann_3d_distortion: "
+            f"{aggregates.get('boltzmann_3d_distortion', float('nan')):.6f}"
+        )
+        print(f"molwarp_w_2d: {aggregates.get('molwarp_w_2d', float('nan')):.6f}")
+        print(f"molwarp_w_3d: {aggregates.get('molwarp_w_3d', float('nan')):.6f}")
+        print(f"mean_fertility: {aggregates.get('mean_fertility', float('nan')):.6f}")
 
 
 def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
@@ -205,6 +451,7 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
     t_start = time.perf_counter()
     smiles_list = _load_validation_smiles(split_path)
     measure_mod = _load_measure_module()
+    conformer_cache = _prepare_conformer_cache(smiles_list, measure_mod)
     inv_ok = _run_invariants_pytest()
 
     if str(SRC_DIR) not in sys.path:
@@ -218,7 +465,9 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
             "Delegate baseline tokenizers (Canonical SMILES, SPE, SAFE, SELFIES) to a DeepSeek worker first."
         ) from exc
 
-    val_metric, tok_ok, ms_per_mol = _evaluate_tokenizer(baseline_tok, smiles_list, measure_mod)
+    val_metric, tok_ok, ms_per_mol, aggregates = _evaluate_tokenizer(
+        baseline_tok, smiles_list, measure_mod, conformer_cache=conformer_cache
+    )
     invariants_pass = bool(inv_ok and tok_ok)
     runtime_sec = time.perf_counter() - t_start
 
@@ -228,6 +477,8 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
             {
                 "baseline_name": "CanonicalSmilesTokenizer",
                 "baseline_metric": val_metric,
+                "baseline_metric_name": "mean_molwarp_distortion_W",
+                "baseline_components": aggregates,
                 "ms_per_mol": ms_per_mol,
                 "invariants_pass": invariants_pass,
                 "val_split": str(split_path.relative_to(REPO_ROOT)),
@@ -254,7 +505,14 @@ def _run_init_baseline(split_path: Path, results_tsv: Path | None) -> int:
                 f"baseline\tCanonicalSmilesTokenizer baseline\n"
             )
 
-    _emit_metrics(val_metric, val_metric, invariants_pass, ms_per_mol, runtime_sec)
+    _emit_metrics(
+        val_metric,
+        val_metric,
+        invariants_pass,
+        ms_per_mol,
+        runtime_sec,
+        aggregates,
+    )
     return 0 if invariants_pass else 1
 
 
@@ -272,13 +530,23 @@ def main() -> int:
 
         smiles_list = _load_validation_smiles(args.val_split)
         measure_mod = _load_measure_module()
+        conformer_cache = _prepare_conformer_cache(smiles_list, measure_mod)
         candidate = _load_candidate()
         inv_ok = _run_invariants_pytest()
-        val_metric, tok_ok, ms_per_mol = _evaluate_tokenizer(candidate, smiles_list, measure_mod)
+        val_metric, tok_ok, ms_per_mol, aggregates = _evaluate_tokenizer(
+            candidate, smiles_list, measure_mod, conformer_cache=conformer_cache
+        )
         invariants_pass = bool(inv_ok and tok_ok)
         baseline_metric = _load_baseline_metric()
         runtime_sec = time.perf_counter() - t_start
-        _emit_metrics(val_metric, baseline_metric, invariants_pass, ms_per_mol, runtime_sec)
+        _emit_metrics(
+            val_metric,
+            baseline_metric,
+            invariants_pass,
+            ms_per_mol,
+            runtime_sec,
+            aggregates,
+        )
         return 0 if invariants_pass else 1
     except Exception as exc:  # noqa: BLE001 — fail closed on any error
         sys.stderr.write(f"[eval_track_a] ERROR: {exc}\n")

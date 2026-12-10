@@ -10,24 +10,36 @@ Iteratively minimize spatial distortion in molecular tokenization/linearization 
 - **Immutable Invariants:** `tests/invariants/` (NEVER edit, weaken, skip, or xfail).
 - **Immutable Splits:** `autoresearch/splits/` (frozen Bemis-Murcko validation split only; NEVER access any test split).
 
-## Optimization Objective
-Minimize the composite validation distortion metric `val_metric` computed on the frozen Bemis-Murcko validation subset (which explicitly includes macrocycles and bridged polycycles):
+## Optimization Objective (Stage 4)
+Minimize the mean **frozen Stage 3 MolWarp Spatial Distortion Functional** $\mathcal{W}^*$ (`molwarp_distortion_W`, `docs/MATH_SPEC.md` Section 5) on the frozen Bemis-Murcko validation subset (which explicitly includes macrocycles and bridged polycycles):
 
-$$\text{val\_metric} = w_{\text{span}} \cdot \bar{D}_{\text{2D,span}} + w_{\text{bw}} \cdot \bar{D}_{\text{2D,bw}} + w_{\text{3D}} \cdot \bar{D}_{\text{3D,Boltzmann}}$$
+$$\text{val\_metric} = \frac{1}{N}\sum_{m \in \text{val}} \mathcal{W}^*(G_m, C_{\text{3D},m}, p_m) \qquad (\text{LOWER IS BETTER})$$
 
-where:
-1. $\bar{D}_{\text{2D,span}}$: Mean normalized 2D topological edge span across bonded atom pairs under deterministic atom-to-token alignment.
-2. $\bar{D}_{\text{2D,bw}}$: Mean normalized maximum graph bandwidth (MinLA / ring-closure span).
-3. $\bar{D}_{\text{3D,Boltzmann}}$: Mean Boltzmann-averaged 3D non-bonded through-space contact distortion.
+For diagnostics the evaluator still prints `legacy_composite:` ($0.45\bar{D}_{\text{2D,span}} + 0.25\bar{D}_{\text{2D,bw}} + 0.30\bar{D}_{\text{3D,Boltzmann}}$) and all sub-metrics:
+
+- `norm_edge_span:` $\bar{D}_{\text{2D,span}}$ (deterministic atom-to-token edge span).
+- `norm_bandwidth:` $\bar{D}_{\text{2D,bw}}$ (MinLA / ring-closure bandwidth).
+- `boltzmann_3d_distortion:` $\bar{D}_{\text{3D,Boltzmann}}$ (3D through-space contact distortion).
+- `molwarp_w_2d:` $\bar{\mathcal{E}}_{\text{2D}}/(1+\bar{\mathcal{E}}_{\text{2D}})$ (2D covalent free-energy component).
+- `molwarp_w_3d:` $\bar{\mathcal{E}}_{\text{3D}}/(1+\bar{\mathcal{E}}_{\text{3D}})$ (3D conformational folding component).
+- `mean_fertility:` mean $L / \max(n, 1)$.
 
 Target: Beat all frozen baselines (**Canonical SMILES**, **SPE**, **SAFE**, **SELFIES**) on `val_metric` (`delta_pct < 0`).
 
+The primary metric is `molwarp.measure.molwarp_distortion_W`, quantified-parity with `autoresearch/candidate_metric.py` (`a8a7d26`) to `< 1e-10`.
+
+## Conformer Cache & Timing Contract
+- Boltzmann 3D distances are shared through a deterministic conformer cache persisted at `autoresearch/artifacts/track_a_conformer_cache.pkl` (read-only fallback: `/home/raghav/molwarp/autoresearch/artifacts/track_a_conformer_cache.pkl`). A warm evaluation runs in ~1–3 s.
+- `flops_or_ms_per_mol` measures **strictly** `encode(mol) + decode(tokens)` latency (`< 2.0 ms/mol` on CPU); conformer generation and distortion scoring are excluded from that timing.
+
 ## Hard Gates (Automatic DISCARD if ANY fail)
 1. **`invariants_pass: true`**:
-   - 100% `InChIKey(decode(encode(mol))) == InChIKey(mol)` round-trip bijection.
+   - 100% `InChIKey(decode(encode(mol))) == InChIKey(mol)` **and** canonical isomeric SMILES round-trip match.
    - Strict preservation of stereochemistry (`@`/`@@`, `/`/`\`), formal charges, isotopes, and aromaticity.
-   - All `tests/invariants/` tests pass programmatically.
-2. **Determinism**: Identical `encode(mol)` output across repeated invocations and across randomized input atom orderings (when canonicalization is required).
+   - 0% `[UNK]` tokens.
+   - HuggingFace interface present (`tokenize`, `encode`, `decode`, `convert_tokens_to_ids`, `convert_ids_to_tokens`, `vocab_size`) with token↔id round-trip.
+   - All frozen tests pass programmatically: `tests/invariants/test_*.py` when present, otherwise `tests/test_measure.py` + `tests/test_tokenizers.py` (fail-closed).
+2. **Determinism**: Identical `encode(mol)` output across repeated invocations and for `Chem.RenumberAtoms(mol, reversed_order)` (atom-order invariance).
 3. **Throughput Ceiling**: Mean `encode + decode` latency `< 2.0 ms/mol` on CPU (`flops_or_ms_per_mol < 2.0`).
 4. **Single-File Scope**: `git diff --name-only HEAD~1..HEAD` touches **ONLY** `src/molwarp/candidate_tokenizer.py`.
 

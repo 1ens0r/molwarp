@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,10 +12,22 @@ from rdkit import Chem
 
 from molwarp import measure
 from molwarp.measure import (
+    MOLWARP_W_BETA,
+    MOLWARP_W_LAM,
+    MOLWARP_W_RHO,
     align_atoms_to_tokens,
     compute_boltzmann_3d_distances,
     compute_distortion,
+    molwarp_distortion_W,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+AUTORESEARCH_DIR = REPO_ROOT / "autoresearch"
+if str(AUTORESEARCH_DIR) not in sys.path:
+    sys.path.insert(0, str(AUTORESEARCH_DIR))
+
+import candidate_metric as _candidate_metric  # noqa: E402
+import eval_stage3_metric as _stage3  # noqa: E402
 
 REQUIRED_KEYS = {
     "norm_edge_span",
@@ -278,3 +292,163 @@ def test_alignment_invariant_to_input_atom_renumbering():
     assert sorted(first["atom_index"]) == sorted(second["atom_index"])
     assert first["num_tokens"] == second["num_tokens"]
     assert first["num_heavy_atoms"] == second["num_heavy_atoms"]
+
+
+# ---------------------------------------------------------------------------
+# Section 5: frozen MolWarp Spatial Distortion Functional W*
+# ---------------------------------------------------------------------------
+
+W_KEYS = {"molwarp_distortion_W", "molwarp_w_2d", "molwarp_w_3d"}
+
+
+def _w_local_positions(mol: Chem.Mol, smiles: str) -> np.ndarray:
+    alignment = align_atoms_to_tokens(mol, _char_tokens(smiles))
+    heavy = [i for i in range(mol.GetNumAtoms()) if mol.GetAtomWithIdx(i).GetAtomicNum() > 1]
+    return np.asarray([alignment["token_index"][atom] for atom in heavy], dtype=float)
+
+
+def test_w_frozen_constants():
+    assert MOLWARP_W_BETA == 4.0
+    assert MOLWARP_W_RHO == 1.1
+    assert MOLWARP_W_LAM == 5.0
+    assert measure.MOLWARP_W_BETA == MOLWARP_W_BETA
+    assert measure.MOLWARP_W_RHO == MOLWARP_W_RHO
+    assert measure.MOLWARP_W_LAM == MOLWARP_W_LAM
+
+
+@pytest.mark.parametrize(
+    "smiles,tokens",
+    [
+        ("C", ["C"]),
+        ("CC", list("CC")),
+        ("CCC", list("CCC")),
+        ("CCO", ["CC", "O"]),
+        ("CC(=O)O", list("CC(=O)O")),
+        ("C1CCCCC1", list("C1CCCCC1")),
+        ("c1ccccc1", list("c1ccccc1")),
+        ("C.C", list("C.C")),
+    ],
+)
+def test_w_non_negative_and_bounded(smiles, tokens):
+    metrics = molwarp_distortion_W(_mol(smiles), tokens)
+    assert set(metrics) == W_KEYS
+    for key, value in metrics.items():
+        assert math.isfinite(value), key
+        assert 0.0 <= value < 1.0, (key, value)
+    # Strict upper bound only holds when the denominator is non-zero.
+    assert metrics["molwarp_distortion_W"] <= 1.0
+    assert metrics["molwarp_w_2d"] <= 1.0
+    assert metrics["molwarp_w_3d"] <= 1.0
+
+
+def test_w_single_atom_is_exactly_zero():
+    metrics = molwarp_distortion_W(_mol("C"), ["C"])
+    assert metrics == {
+        "molwarp_distortion_W": 0.0,
+        "molwarp_w_2d": 0.0,
+        "molwarp_w_3d": 0.0,
+    }
+
+
+def test_w_edgeless_disconnected_is_exactly_zero():
+    metrics = molwarp_distortion_W(_mol("C.C"), list("C.C"))
+    assert metrics == {
+        "molwarp_distortion_W": 0.0,
+        "molwarp_w_2d": 0.0,
+        "molwarp_w_3d": 0.0,
+    }
+
+
+@pytest.mark.parametrize("smiles", ["CCC", "CCCCCC", "CCCCCCCCCC"])
+def test_w_2d_component_is_zero_on_undistorted_linear_paths(smiles):
+    # Eliminates the legacy 1/(L-1) size artifact: adjacent atoms are one token
+    # apart, so the clamped excess stretch delta = max(0, 1 - 1) = 0 for every
+    # bond regardless of chain length.
+    metrics = molwarp_distortion_W(_mol(smiles), _char_tokens(smiles))
+    assert metrics["molwarp_w_2d"] == 0.0
+    # The 3D folding channel is still allowed to contribute for long chains.
+    assert 0.0 <= metrics["molwarp_distortion_W"] < 1.0
+
+
+def test_w_multi_atom_token_span_zero_is_well_defined():
+    # "CC" merges atoms 0 and 1 into one token: span = 0 -> delta = 0.
+    metrics = molwarp_distortion_W(_mol("CCO"), ["CC", "O"])
+    assert set(metrics) == W_KEYS
+    assert 0.0 <= metrics["molwarp_distortion_W"] < 1.0
+    assert metrics["molwarp_w_2d"] == 0.0
+
+
+@pytest.mark.parametrize("smiles", ["CCO", "CC(=O)O", "C1CCCCC1"])
+def test_w_vertex_relabeling_invariance(smiles):
+    mol = _mol(smiles)
+    tokens = _char_tokens(smiles)
+    order = list(range(mol.GetNumAtoms() - 1, -1, -1))
+    relabeled = Chem.RenumberAtoms(mol, order)
+
+    original = molwarp_distortion_W(mol, tokens)["molwarp_distortion_W"]
+    permuted = molwarp_distortion_W(relabeled, tokens)["molwarp_distortion_W"]
+    assert abs(original - permuted) < 1e-10
+
+
+@pytest.mark.parametrize("smiles", ["CCC", "C1CCCCC1", "CC(C)CC(C)C"])
+def test_w_strictly_increases_when_covalent_bonds_stretch(smiles):
+    mol = _mol(smiles)
+    tokens = _char_tokens(smiles)
+    positions = _w_local_positions(mol, smiles)
+    zero_r = np.zeros((positions.shape[0], positions.shape[0]), dtype=float)
+
+    baseline = molwarp_distortion_W(
+        mol, tokens, atom_token_pos=positions, r_bar_all=zero_r
+    )["molwarp_distortion_W"]
+    # Scale every token position by 2: every covalent edge span grows, so every
+    # clamped excess stretch is non-decreasing and at least one strictly grows.
+    stretched = molwarp_distortion_W(
+        mol, tokens, atom_token_pos=positions * 2.0, r_bar_all=zero_r
+    )["molwarp_distortion_W"]
+    assert stretched > baseline
+
+
+def test_w_missing_3d_coordinates_degrades_to_2d_only():
+    mol = _mol("C1CCCCC1")
+    tokens = _char_tokens("C1CCCCC1")
+    zero_r = np.zeros((mol.GetNumAtoms(), mol.GetNumAtoms()), dtype=float)
+    metrics = molwarp_distortion_W(mol, tokens, r_bar_all=zero_r)
+    assert metrics["molwarp_w_3d"] == 0.0
+    assert 0.0 <= metrics["molwarp_distortion_W"] < 1.0
+
+
+@pytest.mark.parametrize(
+    "smiles,tokens",
+    [
+        ("CCC", list("CCC")),
+        ("C1CCCCC1", list("C1CCCCC1")),
+        ("CC(=O)O", list("CC(=O)O")),
+        ("CC(=O)Oc1ccccc1C(=O)O", list("CC(=O)Oc1ccccc1C(=O)O")),
+    ],
+)
+def test_w_exact_parity_with_candidate_metric(smiles, tokens):
+    mol = _mol(smiles)
+    ensemble = compute_boltzmann_3d_distances(mol)
+    graph = _stage3.build_graph_data(smiles, tokens, ensemble)
+
+    reference = _candidate_metric.compute_w(graph)
+    ours = molwarp_distortion_W(
+        mol,
+        tokens,
+        atom_token_pos=graph["atom_token_pos"],
+        r_bar_all=graph["r_bar_all"],
+    )["molwarp_distortion_W"]
+    assert abs(reference - ours) < 1e-10, (reference, ours)
+
+
+def test_compute_distortion_embeds_matching_w_star():
+    smiles = "C1CCCCC1"
+    mol = _mol(smiles)
+    tokens = _char_tokens(smiles)
+    combined = compute_distortion(mol, tokens)
+    standalone = molwarp_distortion_W(mol, tokens)
+    for key in W_KEYS:
+        assert combined[key] == pytest.approx(standalone[key], abs=1e-12)
+    # Legacy keys are still present and bounded.
+    assert REQUIRED_KEYS <= combined.keys()
+    _assert_bounds(combined)
