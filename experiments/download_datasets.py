@@ -1021,9 +1021,19 @@ def load_qm9_csv(path: Path) -> tuple[dict[int, dict], dict[int, str], dict]:
             molecule_id = position + 1
         if molecule_id in targets_by_id:
             continue
-        targets_by_id[molecule_id] = {
+        raw = {
             target: _to_float(row[column]) for target, column in target_columns.items()
         }
+        # Raw gdb9.sdf.csv stores homo/lumo/gap in Hartree, whereas the canonical
+        # ``homo``/``lumo``/``gap`` targets are declared in eV (see TARGET_UNITS
+        # and ``_synthetic_targets``).  Preserve the raw values in the ``*_ha``
+        # columns and convert the eV columns so offline and real QM9 agree.
+        for orbital in ("homo", "lumo", "gap"):
+            if orbital in raw:
+                hartree = raw[orbital]
+                raw[f"{orbital}_ha"] = hartree
+                raw[orbital] = ha_to_ev(hartree)
+        targets_by_id[molecule_id] = raw
         if smiles_column is not None:
             smiles = str(row[smiles_column]).strip()
             if smiles and smiles.lower() != "nan":
@@ -1138,22 +1148,35 @@ def _record_from_molecule(
 
 
 def _deduplicate_qm9(records: Sequence[dict]) -> tuple[list[dict], int]:
-    """Drop only *exact* duplicates keyed by ``(canonical_smiles, inchikey)``.
+    """Deduplicate by canonical SMILES *or* full InChIKey, never connectivity.
 
-    Deduplicating by the connectivity block alone would silently discard
-    distinct stereoisomers; those must be preserved (and later kept in the same
+    A record is dropped when **either** its canonical SMILES **or** its full
+    InChIKey has already been seen.  Keying on canonical SMILES removes exact
+    structural repeats, while keying on the *full* InChIKey (normalised via
+    :func:`_normalize_leakage_value` so missing values never collide) also
+    removes tautomer/resonance forms that canonicalise to different SMILES but
+    share the same complete InChIKey.
+
+    Crucially, we deliberately do **not** deduplicate on the 14-character
+    InChIKey connectivity block: distinct stereoisomers share that prefix but
+    differ in the second block of the full InChIKey and in their isomeric
+    canonical SMILES, so they must be preserved (and later kept in the same
     split by :func:`_scaffold_connectivity_group_keys`).
     """
 
-    seen: set[tuple[str, str]] = set()
+    seen_smiles: set[str] = set()
+    seen_inchikey: set[str] = set()
     unique: list[dict] = []
     duplicates = 0
     for record in sorted(records, key=lambda item: int(item["mol_id"])):
-        key = (record["canonical_smiles"], record["inchikey"])
-        if key in seen:
+        smiles = record["canonical_smiles"]
+        inchikey = _normalize_leakage_value(record.get("inchikey", ""))
+        if smiles in seen_smiles or (inchikey and inchikey in seen_inchikey):
             duplicates += 1
             continue
-        seen.add(key)
+        seen_smiles.add(smiles)
+        if inchikey:
+            seen_inchikey.add(inchikey)
         unique.append(record)
     return unique, duplicates
 
