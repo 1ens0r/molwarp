@@ -127,6 +127,25 @@ def _write(path: Path, rows: Sequence[dict[str, Any]], fields: Sequence[str]) ->
     print(f"[aggregate] wrote {path} ({len(rows)} rows)")
 
 
+def _distinct_datasets(rows: Sequence[dict[str, Any]]) -> set[str]:
+    """Return the non-empty ``dataset_name`` values present in ``rows``."""
+
+    return {str(row["dataset_name"]) for row in rows if row.get("dataset_name")}
+
+
+def _drop_legacy_rows(
+    rows: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Exclude legacy blank-dataset runs so multi-dataset tables stay clean.
+
+    Only invoked when at least one row carries a non-empty ``dataset_name``;
+    single-dataset / blank-dataset suites keep their exact historical rows.
+    """
+
+    return [row for row in rows if row.get("dataset_name")]
+
+
+
 def aggregate(results_dir: Path, out_dir: Path | None = None) -> dict[str, Path]:
     results_dir = Path(results_dir)
     out_dir = Path(out_dir) if out_dir is not None else results_dir
@@ -151,8 +170,19 @@ def aggregate(results_dir: Path, out_dir: Path | None = None) -> dict[str, Path]
         and r["pos_encoding"] == "rope"
         and not r["frozen"]
     ]
+    ordering_datasets = _distinct_datasets(ordering)
+    if ordering_datasets:
+        # A non-empty dataset provenance exists: drop legacy blanks (kept in
+        # suite_summary for provenance) so they cannot masquerade as a curve.
+        ordering = _drop_legacy_rows(ordering)
+    multi_dataset_ordering = len(ordering_datasets) > 1
     for row in ordering:
-        row["variant"] = f"{row['tokenizer']}"
+        if multi_dataset_ordering:
+            # Qualify by dataset so plot_fig2 never merges two datasets into a
+            # single FLOPs-scaling curve.
+            row["variant"] = f"{row['dataset_name']}:{row['tokenizer']}"
+        else:
+            row["variant"] = f"{row['tokenizer']}"
     ordering.sort(key=lambda r: (r["val_metric"] is None, r["val_metric"]))
     causal_path = out_dir / "causal_isolation.csv"
     _write(causal_path, ordering, ("variant",) + SUMMARY_FIELDS)
@@ -162,8 +192,18 @@ def aggregate(results_dir: Path, out_dir: Path | None = None) -> dict[str, Path]
     ablation = [
         r for r in runs if r["task"] == "causal_lm" and not r["frozen"]
     ]
+    ablation_datasets = _distinct_datasets(ablation)
+    if ablation_datasets:
+        ablation = _drop_legacy_rows(ablation)
+    multi_dataset_ablation = len(ablation_datasets) > 1
     for row in ablation:
-        row["variant"] = f"{row['tokenizer']}/{row['pos_encoding']}/{row['arch']}"
+        if multi_dataset_ablation:
+            row["variant"] = (
+                f"{row['dataset_name']}/{row['tokenizer']}/"
+                f"{row['pos_encoding']}/{row['arch']}"
+            )
+        else:
+            row["variant"] = f"{row['tokenizer']}/{row['pos_encoding']}/{row['arch']}"
     ablation.sort(key=lambda r: (str(r["tokenizer"]), str(r["pos_encoding"]), str(r["arch"])))
     ablation_path = out_dir / "pe_mask_ablation.csv"
     _write(ablation_path, ablation, ("variant",) + SUMMARY_FIELDS)

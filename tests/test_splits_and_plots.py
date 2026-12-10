@@ -437,6 +437,54 @@ def test_aggregate_results_builds_figure_inputs(tmp_path: Path) -> None:
     assert out is not None and Path(out).exists() and Path(out).stat().st_size > 0
 
 
+def test_aggregate_results_multi_dataset_no_variant_collision(
+    tmp_path: Path,
+) -> None:
+    """Dataset-qualified variants must never merge unrelated FLOPs curves."""
+    results_dir = tmp_path / "results"
+    for dataset, base in (("qm9_c7h10o2", 3.0), ("zinc250k", 4.0)):
+        for tokenizer in ("canonical", "rcm"):
+            _write_run_json(
+                results_dir,
+                f"causal_lm__{dataset}__{tokenizer}__rope__causal__10m",
+                val_metric=base + (0.5 if tokenizer == "rcm" else 0.0),
+                config={"tokenizer": tokenizer, "dataset_name": dataset},
+            )
+    # A legacy blank-dataset run must be dropped from the figure inputs but
+    # retained in suite_summary for provenance.
+    _write_run_json(
+        results_dir,
+        "causal_lm__canonical__rope__causal__10m",
+        val_metric=9.0,
+    )
+
+    written = aggregate_results.aggregate(results_dir)
+
+    assert set(written) == {"suite_summary", "causal_isolation", "pe_mask_ablation"}
+
+    ordering = pd.read_csv(written["causal_isolation"])
+    assert not ordering["dataset_name"].isna().any(), "legacy run leaked into fig2"
+    assert set(ordering["variant"]) == {
+        "qm9_c7h10o2:canonical",
+        "qm9_c7h10o2:rcm",
+        "zinc250k:canonical",
+        "zinc250k:rcm",
+    }
+    assert ordering["variant"].is_unique
+
+    ablation = pd.read_csv(written["pe_mask_ablation"])
+    assert not ablation["dataset_name"].isna().any()
+    assert ablation["variant"].is_unique
+    assert ablation["variant"].str.contains("qm9_c7h10o2|zinc250k").all()
+
+    summary = pd.read_csv(written["suite_summary"])
+    assert len(summary) == 5, "legacy run must stay in suite_summary"
+
+    figures_dir = tmp_path / "figures"
+    out = plot_results.plot_fig2(results_dir, figures_dir, dpi=60)
+    assert out is not None and Path(out).exists() and Path(out).stat().st_size > 0
+
+
 def test_plots_gracefully_skip_empty_results(tmp_path: Path) -> None:
     results_dir = tmp_path / "empty_results"
     figures_dir = tmp_path / "empty_figures"
