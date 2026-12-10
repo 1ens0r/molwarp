@@ -4,8 +4,9 @@
   "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__classical_xgb__s0.parquet",
   "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__classical_xgb__s0.json",
   "total_train_flops": 0.0,
-  "tokens_seen": 72044,
+  "tokens_seen": 72059,
   "peak_vram_mb": 0.0,
-  "wall_sec": 31.232531785964966,
-  "timestamp": "2026-12-09T19:17:53"
+  "wall_sec": 28.15660071372986,
+  "timestamp": "2026-12-10T17:52:46",
+  "config_hash": "ec124ed5397cfc650638d7e8f024c8045891a3f4157027d7a933baff781f7c62"
 }

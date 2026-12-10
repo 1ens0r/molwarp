@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "run_name": "qm9_c7h10o2__qm9_intensive__bfs__rope__causal__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__qm9_intensive__bfs__rope__causal__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__qm9_intensive__bfs__rope__causal__10m__s0.json",
+  "total_train_flops": 4982411055288.0,
+  "tokens_seen": 81917,
+  "peak_vram_mb": 248.28857421875,
+  "wall_sec": 12.251088857650757,
+  "timestamp": "2026-12-10T17:33:57",
+  "config_hash": "9d3874e1279fc4b45135559bf99646b74dc2cd9e6a590ef888ff2bfec67ae980"
+}

@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "run_name": "zinc250k__causal_lm__adversarial__rope__causal__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_zinc250k__causal_lm__adversarial__rope__causal__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_zinc250k__causal_lm__adversarial__rope__causal__10m__s0.json",
+  "total_train_flops": 4989554472960.0,
+  "tokens_seen": 82092,
+  "peak_vram_mb": 351.2958984375,
+  "wall_sec": 258.9817535877228,
+  "timestamp": "2026-12-10T17:51:29",
+  "config_hash": "3c52551a2b7ad8ba0c7942c483fae3533b9b6e8bfd8c1c08fdd3fdae5fe80771"
+}

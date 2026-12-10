@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "run_name": "qm9_c7h10o2__qm9_intensive__smirk_gpe__rope__causal__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__qm9_intensive__smirk_gpe__rope__causal__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__qm9_intensive__smirk_gpe__rope__causal__10m__s0.json",
+  "total_train_flops": 4999255045944.0,
+  "tokens_seen": 82781,
+  "peak_vram_mb": 209.115234375,
+  "wall_sec": 17.433555126190186,
+  "timestamp": "2026-12-10T17:35:25",
+  "config_hash": "4b16647adfe40736c739697e7c925b05ab8bd48273345606bf96a1f254d16273"
+}

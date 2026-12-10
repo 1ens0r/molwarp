@@ -1,24 +1,24 @@
 {
   "task": "classical_xgb",
-  "val_metric": 12.064796882720888,
-  "val_mae": 12.064796882720888,
+  "val_metric": 11.248900416610354,
+  "val_mae": 11.248900416610354,
   "val_mae_by_target": {
-    "gap": 0.00647753872264015,
-    "mu": 0.5952153202277661,
-    "r2": 47.64690227382851,
-    "u0": 0.010592398104632292
+    "gap": 0.0062246034790743405,
+    "mu": 0.553256182761216,
+    "r2": 44.42623873183872,
+    "u0": 0.009882148362402659
   },
-  "val_std_mae": 0.30722995544059173,
-  "tokens_processed": 72044.0,
+  "val_std_mae": 0.28141373279407494,
+  "tokens_processed": 72059.0,
   "param_count": 9060.0,
   "mean_seq_len": 0.0,
   "p95_seq_len": 0.0,
   "max_seq_len": 0.0,
   "total_flops": 0.0,
   "peak_vram_mb": 0.0,
-  "wall_time_sec": 31.232531785964966,
+  "wall_time_sec": 28.15660071372986,
   "feature_dim": 2265.0,
-  "num_train": 4632,
+  "num_train": 4635,
   "num_val": 579,
   "config": {
     "task": "classical_xgb",
@@ -51,6 +51,8 @@
     "max_truncation_frac": 0.005,
     "allow_truncation": false,
     "require_real_data": true,
+    "allow_synthetic_data": false,
+    "check_done": false,
     "save_predictions": true,
     "target_names": [
       "gap",
@@ -72,7 +74,8 @@
   "truncated_frac": 0.0,
   "data_is_synthetic": false,
   "device": "cpu",
-  "timestamp": "2026-12-09T19:17:53",
+  "timestamp": "2026-12-10T17:52:46",
   "dataset_name": "qm9_c7h10o2",
+  "config_hash": "ec124ed5397cfc650638d7e8f024c8045891a3f4157027d7a933baff781f7c62",
   "run_name": "qm9_c7h10o2__classical_xgb__s0"
 }

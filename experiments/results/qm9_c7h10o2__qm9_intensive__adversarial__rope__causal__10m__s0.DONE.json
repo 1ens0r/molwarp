@@ -3,9 +3,10 @@
   "run_name": "qm9_c7h10o2__qm9_intensive__adversarial__rope__causal__10m__s0",
   "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__qm9_intensive__adversarial__rope__causal__10m__s0.parquet",
   "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__qm9_intensive__adversarial__rope__causal__10m__s0.json",
-  "total_train_flops": 4981848821760.0,
-  "tokens_seen": 81920,
-  "peak_vram_mb": 255.32275390625,
-  "wall_sec": 18.03146004676819,
-  "timestamp": "2026-12-09T18:49:08"
+  "total_train_flops": 4974838877424.0,
+  "tokens_seen": 81866,
+  "peak_vram_mb": 242.66162109375,
+  "wall_sec": 12.233344554901123,
+  "timestamp": "2026-12-10T17:34:48",
+  "config_hash": "0e4586acefde0cad3ea6d468b66c7650b1e9ba64c66c8c73bc681528a96c9aa6"
 }

@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "run_name": "macrocycles__causal_lm__rcm__rope__causal__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_macrocycles__causal_lm__rcm__rope__causal__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_macrocycles__causal_lm__rcm__rope__causal__10m__s0.json",
+  "total_train_flops": 4973854033920.0,
+  "tokens_seen": 81484,
+  "peak_vram_mb": 394.34814453125,
+  "wall_sec": 55.383166790008545,
+  "timestamp": "2026-12-10T17:47:10",
+  "config_hash": "d0af268ff3eaaa751d86ca35942a6cdc6cdd162b23fcc3ff00646583b917629b"
+}

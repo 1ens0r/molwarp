@@ -1,0 +1,12 @@
+{
+  "status": "complete",
+  "run_name": "qm9_c7h10o2__qm9_intensive__atom_in_smiles__rope__causal__10m__s0",
+  "preds_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\preds_qm9_c7h10o2__qm9_intensive__atom_in_smiles__rope__causal__10m__s0.parquet",
+  "metrics_file": "D:\\VIT_MAIN\\PROJECTS\\molwarp\\experiments\\results\\metrics_qm9_c7h10o2__qm9_intensive__atom_in_smiles__rope__causal__10m__s0.json",
+  "total_train_flops": 4995511503216.0,
+  "tokens_seen": 82714,
+  "peak_vram_mb": 208.66357421875,
+  "wall_sec": 13.846876859664917,
+  "timestamp": "2026-12-10T17:37:14",
+  "config_hash": "aa1eabd4d72f47ce97881f13e82f0e32fa69c48f3d88e0b6d72256e67e8293f5"
+}
