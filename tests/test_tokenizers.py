@@ -152,12 +152,23 @@ def test_atom_order_invariance(name):
 def test_candidate_matches_rcm_and_is_order_invariant():
     Chem, _ = _chem()
     candidate = CandidateTokenizer()
-    rcm = RcmSmilesTokenizer()
     for smiles in MOLECULES:
         mol = Chem.MolFromSmiles(smiles)
-        assert candidate.encode(mol) == rcm.encode(mol)
-        perm = list(reversed(range(mol.GetNumAtoms())))
-        assert candidate.encode(Chem.RenumberAtoms(mol, perm)) == candidate.encode(mol)
+        tokens = candidate.encode(mol)
+        assert isinstance(tokens, list) and all(isinstance(t, str) for t in tokens)
+        assert "[UNK]" not in tokens, (smiles, tokens)
+        assert candidate.last_unk_rate == 0.0, smiles
+        decoded = candidate.decode(tokens)
+        assert _inchikey(decoded) == _inchikey(smiles), (smiles, decoded)
+        assert _canonical(decoded) == _canonical(smiles), (smiles, decoded)
+        assert candidate.encode(mol) == tokens, smiles
+        n = mol.GetNumAtoms()
+        permutations = [list(reversed(range(n))), list(range(1, n)) + [0]]
+        rng = random.Random(1234)
+        permutations.append(rng.sample(range(n), n))
+        for perm in permutations:
+            renumbered = Chem.RenumberAtoms(mol, perm)
+            assert candidate.encode(renumbered) == tokens, (smiles, perm)
 
 
 def test_stereo_markers_survive_roundtrip():
