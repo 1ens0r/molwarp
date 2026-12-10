@@ -25,6 +25,7 @@ __all__ = [
     "IsoFLOPsAccountant",
     "compute_flops",
     "compute_iso_flops",
+    "count_linear_parameters",
     "count_parameters",
     "count_params",
     "count_trainable_parameters",
@@ -57,6 +58,99 @@ def count_trainable_parameters(model: Any) -> int:
 
 # Backwards-compatible short alias used by some scripts.
 count_params = count_parameters
+
+
+def _module_numel(module: Any) -> int:
+    """Unique parameter elements of a module (0 for ``None``)."""
+    if module is None:
+        return 0
+    return int(sum(p.numel() for p in module.parameters()))
+
+
+def count_linear_parameters(model: Any) -> dict[str, int]:
+    """Break a model's parameter count into dense-matmul vs. lookup pieces.
+
+    Sparse ``nn.Embedding`` lookups are *not* dense matmuls, so charging them
+    the per-token ``6 * P * N_tok`` cost overstates compute.  This helper
+    separates the counts so :class:`FLOPsAccountant` can charge only the dense
+    (per-token / per-sequence) parameters:
+
+    ``param_count_total``
+        All unique parameters in the model.
+    ``param_count_embedding``
+        Parameters in the sparse ``embedding`` lookup table.
+    ``param_count_non_embed``
+        Unique non-embedding storage (``total - embedding``).
+    ``param_count_lm_head``
+        Dense vocabulary projection parameters (``V * d_model``) when an
+        ``lm_head`` exists.  For tied embeddings this is the *same* storage as
+        the embedding table but is still counted once for the dense projection.
+    ``param_count_regression_head``
+        Parameters in an optional regression head.
+    ``param_count_body``
+        Transformer body parameters (blocks + final norm, excluding all heads).
+    ``param_count_token``
+        Dense parameters charged once per token: the body plus the LM head
+        (exactly once, tied or untied).  For regression models this is the body.
+    ``per_sequence_param_count``
+        Dense parameters charged once per *sequence* (the regression head), not
+        per token.
+    """
+    total = count_parameters(model)
+    breakdown = {
+        "param_count_total": total,
+        "param_count_embedding": 0,
+        "param_count_non_embed": total,
+        "param_count_lm_head": 0,
+        "param_count_regression_head": 0,
+        "param_count_body": total,
+        "param_count_token": total,
+        "per_sequence_param_count": 0,
+    }
+    if model is None or not hasattr(model, "parameters"):
+        return breakdown
+
+    embedding = getattr(model, "embedding", None)
+    lm_head = getattr(model, "lm_head", None)
+    regression = getattr(model, "regression_head", None)
+
+    embedding_count = _module_numel(embedding)
+    lm_head_count = _module_numel(lm_head)
+    regression_count = _module_numel(regression)
+
+    # Shared (tied) heads share storage with the embedding and are therefore not
+    # counted twice by ``parameters()``; detect the tie so the body residual is
+    # correct while still charging the dense projection once for FLOPs.
+    tied = (
+        lm_head is not None
+        and embedding is not None
+        and getattr(lm_head, "weight", None) is getattr(embedding, "weight", None)
+    )
+    lm_head_unique = 0 if tied else lm_head_count
+    body = max(total - embedding_count - lm_head_unique - regression_count, 0)
+
+    if lm_head is not None:
+        # Dense d_model -> V projection is charged once per token regardless of
+        # whether its weight is tied to the embedding lookup table.
+        token_count = body + lm_head_count
+        per_sequence = 0
+    else:
+        # Regression: the head is applied to one pooled vector per sequence.
+        token_count = body
+        per_sequence = regression_count
+
+    breakdown.update(
+        {
+            "param_count_embedding": embedding_count,
+            "param_count_non_embed": int(total - embedding_count),
+            "param_count_lm_head": lm_head_count,
+            "param_count_regression_head": regression_count,
+            "param_count_body": body,
+            "param_count_token": token_count,
+            "per_sequence_param_count": per_sequence,
+        }
+    )
+    return breakdown
 
 
 def _percentile(sorted_values: Sequence[float], q: float) -> float:
@@ -164,6 +258,9 @@ def reset_peak_vram(device: Any = None) -> None:
 class FLOPsAccountant:
     """Accumulate exact iso-FLOPs statistics over a training run."""
 
+    # ``param_count`` is the dense per-token parameter count that drives the
+    # canonical ``6 * P * N_tok`` term.  It is kept first for keyword/positional
+    # backwards compatibility with ``FLOPsAccountant(param_count=..., ...)``.
     param_count: int = 0
     n_layers: int = 0
     d_model: int = 0
@@ -171,24 +268,75 @@ class FLOPsAccountant:
     attention_seq_sq: float = 0.0
     num_steps: int = 0
     seq_lengths: list[int] = field(default_factory=list)
+    # Parameter breakdown (dense vs. sparse lookup vs. per-sequence heads).
+    param_count_total: int = 0
+    param_count_embedding: int = 0
+    param_count_non_embed: int = 0
+    param_count_lm_head: int = 0
+    param_count_regression_head: int = 0
+    param_count_body: int = 0
+    per_sequence_param_count: int = 0
+    sequences_processed: int = 0
+    task: str = ""
 
     def __post_init__(self) -> None:
         self.param_count = int(self.param_count)
         self.n_layers = int(self.n_layers)
         self.d_model = int(self.d_model)
+        self.param_count_total = int(self.param_count_total)
+        self.param_count_embedding = int(self.param_count_embedding)
+        self.param_count_non_embed = int(self.param_count_non_embed)
+        self.param_count_lm_head = int(self.param_count_lm_head)
+        self.param_count_regression_head = int(self.param_count_regression_head)
+        self.param_count_body = int(self.param_count_body)
+        self.per_sequence_param_count = int(self.per_sequence_param_count)
+        self.sequences_processed = int(self.sequences_processed)
+        # Legacy scalar construction: treat the supplied count as dense params.
+        if self.param_count_total == 0:
+            self.param_count_total = self.param_count
+        if self.param_count_non_embed == 0:
+            self.param_count_non_embed = self.param_count
+        if self.param_count_body == 0:
+            self.param_count_body = self.param_count
 
     # ------------------------------------------------------------------ setup
     @classmethod
     def from_model(
         cls, model: Any, n_layers: int, d_model: int, param_count: int | None = None
     ) -> "FLOPsAccountant":
-        p = count_parameters(model) if param_count is None else int(param_count)
-        return cls(param_count=p, n_layers=int(n_layers), d_model=int(d_model))
+        """Build an accountant that excludes sparse embedding lookup FLOPs.
+
+        When ``param_count`` is supplied the historical behaviour is preserved
+        (it is treated as the dense per-token count).  Otherwise the model is
+        introspected via :func:`count_linear_parameters` so that:
+
+        * sparse ``nn.Embedding`` lookups cost **zero** dense matmul FLOPs;
+        * a (tied or untied) ``lm_head`` is charged exactly once per token;
+        * a regression head is charged once per *sequence* (not per token).
+        """
+        if param_count is not None:
+            return cls(param_count=int(param_count), n_layers=int(n_layers), d_model=int(d_model))
+
+        breakdown = count_linear_parameters(model)
+        return cls(
+            param_count=breakdown["param_count_token"],
+            n_layers=int(n_layers),
+            d_model=int(d_model),
+            param_count_total=breakdown["param_count_total"],
+            param_count_embedding=breakdown["param_count_embedding"],
+            param_count_non_embed=breakdown["param_count_non_embed"],
+            param_count_lm_head=breakdown["param_count_lm_head"],
+            param_count_regression_head=breakdown["param_count_regression_head"],
+            param_count_body=breakdown["param_count_body"],
+            per_sequence_param_count=breakdown["per_sequence_param_count"],
+            task=str(getattr(model, "task", "") or ""),
+        )
 
     def reset(self) -> None:
         self.tokens_processed = 0
         self.attention_seq_sq = 0.0
         self.num_steps = 0
+        self.sequences_processed = 0
         self.seq_lengths.clear()
 
     # -------------------------------------------------------------- recording
@@ -226,6 +374,7 @@ class FLOPsAccountant:
                 self.attention_seq_sq += float(bs * sl * sl)
                 self.seq_lengths.extend([sl] * bs)
         self.tokens_processed += n_tokens
+        self.sequences_processed += bs
         self.num_steps += 1
         return n_tokens
 
@@ -237,7 +386,11 @@ class FLOPsAccountant:
     # ---------------------------------------------------------------- results
     @property
     def linear_flops(self) -> float:
-        return 6.0 * float(self.param_count) * float(self.tokens_processed)
+        per_token = 6.0 * float(self.param_count) * float(self.tokens_processed)
+        per_sequence = (
+            6.0 * float(self.per_sequence_param_count) * float(self.sequences_processed)
+        )
+        return per_token + per_sequence
 
     @property
     def attention_flops(self) -> float:
@@ -259,6 +412,15 @@ class FLOPsAccountant:
         return {
             "tokens_processed": float(self.tokens_processed),
             "param_count": float(self.param_count),
+            "param_count_total": float(self.param_count_total),
+            "param_count_embedding": float(self.param_count_embedding),
+            "param_count_non_embed": float(self.param_count_non_embed),
+            "param_count_lm_head": float(self.param_count_lm_head),
+            "param_count_regression_head": float(self.param_count_regression_head),
+            "param_count_body": float(self.param_count_body),
+            "param_count_token": float(self.param_count),
+            "per_sequence_param_count": float(self.per_sequence_param_count),
+            "sequences_processed": float(self.sequences_processed),
             "mean_seq_len": stats["mean_seq_len"],
             "p95_seq_len": stats["p95_seq_len"],
             "max_seq_len": stats["max_seq_len"],
