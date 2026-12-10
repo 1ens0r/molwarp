@@ -44,7 +44,7 @@
   - Complete overnight research trace in [docs/OVERNIGHT_RESEARCH_LOG.md](docs/OVERNIGHT_RESEARCH_LOG.md) and morning report + Stage 5 GPU handoff commands in [docs/STAGE3_4_OVERNIGHT_REPORT.md](docs/STAGE3_4_OVERNIGHT_REPORT.md).
 
 ### In Progress
-- **Stage 5 — Causal GPU Validation (`MolWarpTokenizer` vs. Baselines on RTX 4050):** Ready to execute copy-paste `5e12` iso-FLOPs sweep from [docs/STAGE3_4_OVERNIGHT_REPORT.md](docs/STAGE3_4_OVERNIGHT_REPORT.md) (`qm9_c7h10o2`, `qm9_scaffold`, `zinc250k`).
+- **Stage 5 — Causal GPU Validation (`MolWarpTokenizer` vs. Current SOTA on RTX 4050):** Ready to run — copy-paste Windows PowerShell & Linux/WSL2 handoff guide in [docs/FRIEND_STAGE5_HANDOFF.md](docs/FRIEND_STAGE5_HANDOFF.md) (`5e12` iso-FLOPs head-to-head across `qm9_c7h10o2`, `qm9_scaffold`, and `zinc250k`).
 
 ### Research Roadmap (Locked 5-Stage Scientific Flow)
 1. **Stage 1 — Standard Real Molecular Datasets:** Done (`experiments/download_datasets.py`, QM9 + C₇H₁₀O₂ + ZINC250k + Macrocycles).
