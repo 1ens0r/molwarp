@@ -198,6 +198,21 @@ def _smiles_list(frame: pd.DataFrame) -> List[str]:
     return [str(value) for value in values if isinstance(value, str) and value]
 
 
+def _sample_train_smiles(
+    smiles: Sequence[str], limit: int, seed: int
+) -> List[str]:
+    """Deterministically cap a train-only corpus to ``limit`` molecules.
+
+    ``limit <= 0`` keeps the full split.  Sampling only ever draws from the
+    caller-supplied (train) list, so zero-leakage fitting is preserved.
+    """
+
+    values = list(smiles)
+    if limit and len(values) > int(limit):
+        return random.Random(int(seed)).sample(values, int(limit))
+    return values
+
+
 def _resolve_column(frame: pd.DataFrame, preferred: str) -> Optional[str]:
     if preferred in frame.columns:
         return preferred
@@ -558,6 +573,8 @@ def vocab_merge_leakage_audit(
     n_confs: int,
     seed: int,
     skip_wstar: bool,
+    fit_on_train: bool = True,
+    fit_train_limit: int = 5000,
 ) -> Dict[str, Any]:
     from molwarp.baselines import (
         _DEFAULT_BPE_CORPUS,
@@ -643,15 +660,24 @@ def vocab_merge_leakage_audit(
             "merge_examples": hits[:10],
         }
 
-    wstar_delta = _wstar_fertility_delta(
-        processed_dir=processed_dir,
-        sample_size=sample_size,
-        n_confs=n_confs,
-        seed=seed,
-        skip_wstar=skip_wstar,
-        get_tokenizer=get_tokenizer,
-        build_train_fitted_tokenizer=build_train_fitted_tokenizer,
-    )
+    if fit_on_train:
+        wstar_delta = _wstar_fertility_delta(
+            processed_dir=processed_dir,
+            sample_size=sample_size,
+            n_confs=n_confs,
+            seed=seed,
+            skip_wstar=skip_wstar,
+            get_tokenizer=get_tokenizer,
+            build_train_fitted_tokenizer=build_train_fitted_tokenizer,
+            fit_train_limit=fit_train_limit,
+        )
+    else:
+        wstar_delta = {
+            "sample_size": int(sample_size),
+            "arms": {},
+            "fit_on_train": False,
+            "skipped": True,
+        }
 
     return {
         "track_b_train_file": str(track_b_train_path),
@@ -687,11 +713,16 @@ def _wstar_fertility_delta(
     skip_wstar: bool,
     get_tokenizer,
     build_train_fitted_tokenizer,
+    fit_train_limit: int = 5000,
 ) -> Dict[str, Any]:
     from molwarp.measure import compute_distortion
 
     Chem, _inchi, _murcko, _rdBase = _rdkit()
-    report: Dict[str, Any] = {"sample_size": int(sample_size), "arms": {}}
+    report: Dict[str, Any] = {
+        "sample_size": int(sample_size),
+        "fit_train_limit": int(fit_train_limit),
+        "arms": {},
+    }
     conformer_cache: Dict[Any, Any] = {}
 
     for dataset, (train_rel, val_rel, _field) in SCAFFOLD_DATASETS.items():
@@ -702,7 +733,9 @@ def _wstar_fertility_delta(
             report["arms"][dataset] = entry
             continue
 
-        train_smiles = _smiles_list(train)
+        train_smiles = _sample_train_smiles(
+            _smiles_list(train), fit_train_limit, seed
+        )
         val_smiles = _smiles_list(val)
         if len(val_smiles) > int(sample_size):
             sampled = random.Random(seed).sample(val_smiles, int(sample_size))
@@ -830,6 +863,8 @@ def build_report(
     seed: int = 42,
     skip_wstar: bool = False,
     run_verify_only: bool = False,
+    fit_on_train: bool = True,
+    fit_train_limit: int = 5000,
 ) -> Dict[str, Any]:
     processed_dir = data_dir / "processed"
     processed_available = processed_dir.exists()
@@ -850,6 +885,8 @@ def build_report(
             "w3d_n_confs": int(n_confs),
             "seed": int(seed),
             "skip_wstar": bool(skip_wstar),
+            "fit_on_train": bool(fit_on_train),
+            "fit_train_limit": int(fit_train_limit),
         },
         "file_hashes": file_hash_audit(processed_dir),
         "dataset_split_sizes": dataset_split_sizes(processed_dir),
@@ -863,6 +900,8 @@ def build_report(
             n_confs=n_confs,
             seed=seed,
             skip_wstar=skip_wstar,
+            fit_on_train=fit_on_train,
+            fit_train_limit=fit_train_limit,
         ),
     }
 
@@ -1058,6 +1097,31 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Skip the conformer-based W* delta (fertility is still computed).",
     )
     parser.add_argument(
+        "--fit-on-train",
+        dest="fit_on_train",
+        action="store_true",
+        default=True,
+        help=(
+            "Fit the MolWarp/BPE counterfactuals strictly on each dataset's "
+            "train.parquet for the W* delta (default; zero leakage)."
+        ),
+    )
+    parser.add_argument(
+        "--no-fit-on-train",
+        dest="fit_on_train",
+        action="store_false",
+        help="Skip the train-only refit (and hence the W* default-vs-refit delta).",
+    )
+    parser.add_argument(
+        "--fit-train-limit",
+        type=int,
+        default=5000,
+        help=(
+            "Max train molecules used when fitting refits (deterministic seed "
+            "sampling). 0 = full train split (ZINC250k: 198k molecules)."
+        ),
+    )
+    parser.add_argument(
         "--run-verify-only",
         action="store_true",
         help=(
@@ -1077,6 +1141,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         seed=args.seed,
         skip_wstar=args.skip_wstar,
         run_verify_only=args.run_verify_only,
+        fit_on_train=args.fit_on_train,
+        fit_train_limit=args.fit_train_limit,
     )
 
     out_json = Path(args.out_json)

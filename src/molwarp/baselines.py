@@ -11,6 +11,7 @@ input first, compute a heavy-atom permutation, apply it with
 
 from __future__ import annotations
 
+import heapq
 import inspect
 import json
 import re
@@ -332,6 +333,17 @@ def _has_atom_content(token: str) -> bool:
     return any(ch.isalpha() for ch in token)
 
 
+class _BpeNode:
+    """Doubly linked-list node used by the fast incremental BPE trainer."""
+
+    __slots__ = ("token", "prev", "next")
+
+    def __init__(self, token: str, prev: Optional["_BpeNode"] = None) -> None:
+        self.token = token
+        self.prev = prev
+        self.next: Optional["_BpeNode"] = None
+
+
 class _BPETokenizer(BaseMolWarpTokenizer):
     """Deterministic glyph-initialized BPE over SMILES.
 
@@ -381,38 +393,156 @@ class _BPETokenizer(BaseMolWarpTokenizer):
         return float(count)
 
     def _train_bpe(self, corpus: Sequence[str]) -> Dict[Tuple[str, str], int]:
+        """Frequent-pair BPE with an inverted index and incremental pair counts.
+
+        The merge *sequence* is bit-for-bit identical to a naive rescan-all
+        implementation: pairs are ranked by ``(_merge_score, lexicographic
+        pair)`` with the same ``count >= 2`` / ``_merge_allowed`` gates.  Instead
+        of recomputing every adjacent pair on every iteration, this maintains
+
+        * ``pair_counts``: exact global multiplicity (including overlapping
+          adjacent pairs, matching ``zip(seq, seq[1:])``),
+        * ``pair_to_seqs``: an inverted index (pair -> sequence ids), and
+        * a lazy max-heap of ``(-score, pair, count)`` candidates.
+
+        Each merge therefore only touches the sequences that actually contain
+        the winning pair; local doubly-linked-list splicing yields the exact
+        incremental count delta (including the overlap bookkeeping a naive full
+        rescan would produce).
+        """
+
         limit = max(self.vocab_limit, len(self._tokens))
-        sequences = [self._glyph_lex(smiles) for smiles in corpus if smiles]
+        glyph_sequences = [self._glyph_lex(smiles) for smiles in corpus if smiles]
+        n_sequences = len(glyph_sequences)
         merges: Dict[Tuple[str, str], int] = {}
+        if not n_sequences:
+            return merges
+
+        heads: List[Optional[_BpeNode]] = [None] * n_sequences
+        pair_counts: Dict[Tuple[str, str], int] = {}
+        pair_to_seqs: Dict[Tuple[str, str], set] = {}
+
+        for seq_idx, glyphs in enumerate(glyph_sequences):
+            head: Optional[_BpeNode] = None
+            prev: Optional[_BpeNode] = None
+            for token in glyphs:
+                node = _BpeNode(token, prev)
+                if prev is not None:
+                    prev.next = node
+                else:
+                    head = node
+                prev = node
+            heads[seq_idx] = head
+            node = head
+            while node is not None and node.next is not None:
+                pair = (node.token, node.next.token)
+                pair_counts[pair] = pair_counts.get(pair, 0) + 1
+                bucket = pair_to_seqs.get(pair)
+                if bucket is None:
+                    pair_to_seqs[pair] = {seq_idx}
+                else:
+                    bucket.add(seq_idx)
+                node = node.next
+
+        def _score(pair: Tuple[str, str], count: int) -> float:
+            return -self._merge_score(pair, pair[0] + pair[1], count)
+
+        heap: List[Tuple[float, Tuple[str, str], int]] = []
+        for pair, count in pair_counts.items():
+            if count >= 2:
+                heapq.heappush(heap, (_score(pair, count), pair, count))
+
+        def _bump(delta: Dict[Tuple[str, str], int], key: Tuple[str, str], amount: int) -> None:
+            delta[key] = delta.get(key, 0) + amount
+
         for _ in range(max(limit * 4, 64)):
-            if len(self._tokens) >= limit or not sequences:
+            if len(self._tokens) >= limit:
                 break
-            counts: Dict[Tuple[str, str], int] = {}
-            for seq in sequences:
-                for a, b in zip(seq, seq[1:]):
-                    counts[(a, b)] = counts.get((a, b), 0) + 1
-            if not counts:
-                break
-            eligible: List[Tuple[Tuple[str, str], int]] = []
-            for pair, count in counts.items():
-                if count < 2:
+
+            chosen: Optional[Tuple[Tuple[str, str], int]] = None
+            while heap:
+                _neg_score, pair, count = heapq.heappop(heap)
+                current = pair_counts.get(pair)
+                if current is None or current != count or current < 2:
                     continue
                 if not self._merge_allowed(pair, pair[0] + pair[1]):
                     continue
-                eligible.append((pair, count))
-            if not eligible:
+                chosen = (pair, current)
                 break
-            eligible.sort(
-                key=lambda pc: (
-                    -self._merge_score(pc[0], pc[0][0] + pc[0][1], pc[1]),
-                    pc[0],
-                )
-            )
-            pair = eligible[0][0]
+            if chosen is None:
+                break
+
+            pair, _count = chosen
+            left, right = pair
             new_token = pair[0] + pair[1]
             merges[pair] = len(merges)
             self._add_token(new_token)
-            sequences = [self._merge_pair(seq, pair, new_token) for seq in sequences]
+
+            global_delta: Dict[Tuple[str, str], int] = {}
+            for seq_idx in list(pair_to_seqs.get(pair, ())):
+                head = heads[seq_idx]
+                local_delta: Dict[Tuple[str, str], int] = {}
+                found = False
+                node = head
+                while node is not None and node.next is not None:
+                    if node.token == left and node.next.token == right:
+                        found = True
+                        nxt = node.next
+                        before = node.prev
+                        after = nxt.next
+                        if before is not None:
+                            _bump(local_delta, (before.token, node.token), -1)
+                        _bump(local_delta, (node.token, nxt.token), -1)
+                        if after is not None:
+                            _bump(local_delta, (nxt.token, after.token), -1)
+                        merged = _BpeNode(new_token, before)
+                        merged.next = after
+                        if before is not None:
+                            before.next = merged
+                        else:
+                            heads[seq_idx] = merged
+                            head = merged
+                        if after is not None:
+                            after.prev = merged
+                        if before is not None:
+                            _bump(local_delta, (before.token, new_token), 1)
+                        if after is not None:
+                            _bump(local_delta, (new_token, after.token), 1)
+                        node = after
+                    else:
+                        node = node.next
+                if not found:
+                    bucket = pair_to_seqs.get(pair)
+                    if bucket is not None:
+                        bucket.discard(seq_idx)
+                        if not bucket:
+                            del pair_to_seqs[pair]
+                for changed_pair, amount in local_delta.items():
+                    if amount == 0:
+                        continue
+                    global_delta[changed_pair] = (
+                        global_delta.get(changed_pair, 0) + amount
+                    )
+                    if amount > 0:
+                        bucket = pair_to_seqs.get(changed_pair)
+                        if bucket is None:
+                            pair_to_seqs[changed_pair] = {seq_idx}
+                        else:
+                            bucket.add(seq_idx)
+
+            for changed_pair, amount in global_delta.items():
+                if amount == 0:
+                    continue
+                updated = pair_counts.get(changed_pair, 0) + amount
+                if updated > 0:
+                    pair_counts[changed_pair] = updated
+                    if updated >= 2:
+                        heapq.heappush(
+                            heap, (_score(changed_pair, updated), changed_pair, updated)
+                        )
+                else:
+                    pair_counts.pop(changed_pair, None)
+
         return merges
 
     def _apply_bpe(self, glyphs: Sequence[str]) -> List[str]:
