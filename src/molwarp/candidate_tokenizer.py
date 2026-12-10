@@ -262,14 +262,25 @@ def _bond_arrays(parsed):
     )
 
 
+_TRIU_CACHE: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+
+
+def _triu(n: int) -> Tuple[np.ndarray, np.ndarray]:
+    cached = _TRIU_CACHE.get(n)
+    if cached is None:
+        cached = np.triu_indices(n, 1)
+        _TRIU_CACHE[n] = cached
+    return cached
+
+
 def _proxy_w(arrays, pos: np.ndarray) -> float:
     """Cheap topological W* proxy: exact 2D covalent channel + uniform 3D folding."""
     if arrays is None or len(pos) < 2:
         return 0.0
     us, vs, cs, in_ring, d2d = arrays
     n = len(pos)
-    iu = np.triu_indices(n, 1)
-    delta = np.maximum(np.abs(pos[:, None] - pos[None, :])[iu] - 1.0, 0.0)
+    iu = _triu(n)
+    delta = np.maximum(np.abs(pos[iu[0]] - pos[iu[1]]) - 1.0, 0.0)
     psi2 = delta * delta / (delta * delta + _RHO * _RHO)
     all_n = _LAM * float(psi2.sum())
     all_d = _LAM * float(len(delta))
