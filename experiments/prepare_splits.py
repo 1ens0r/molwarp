@@ -381,18 +381,32 @@ class SplitConfig:
 # ---------------------------------------------------------------------------
 
 
+_TEST_DIR_NAMES = frozenset({"test", "tests", "testing", "test_data", "testdata", "locked_test"})
+
+
 def _basename_tokens(path: Path) -> list[str]:
     return [t for t in re.split(r"[^a-z0-9]+", Path(path).name.lower()) if t]
 
 
-def assert_not_test_filename(path: Path) -> None:
-    """Reject any file whose *basename* indicates a held-out test split."""
-    tokens = _basename_tokens(path)
-    if "test" in tokens or "tests" in tokens:
+def _assert_not_test_path(path: Path | str) -> None:
+    """Reject any path whose directory or filename indicates a test split."""
+    lowered = str(Path(path).resolve()).lower().replace("\\", "/")
+    parts = [part for part in lowered.split("/") if part]
+    blocked = bool(parts) and (
+        any(part in _TEST_DIR_NAMES for part in parts[:-1])
+        or "locked_test" in parts[-1]
+        or any(token in _TEST_DIR_NAMES for token in _basename_tokens(Path(parts[-1])))
+    )
+    if blocked:
         raise RuntimeError(
             f"FORBIDDEN: refusing to read/write potential held-out test split: {path}. "
             "Autoresearch may only use frozen train/val splits."
         )
+
+
+def assert_not_test_filename(path: Path) -> None:
+    """Backward-compatible alias for :func:`_assert_not_test_path`."""
+    _assert_not_test_path(path)
 
 
 # ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import sys
@@ -14,10 +15,13 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
 EXPERIMENTS_DIR = REPO_ROOT / "experiments"
+AUTORESEARCH_DIR = REPO_ROOT / "autoresearch"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 if str(EXPERIMENTS_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENTS_DIR))
+if str(AUTORESEARCH_DIR) not in sys.path:
+    sys.path.insert(0, str(AUTORESEARCH_DIR))
 
 from molwarp.flops import (  # noqa: E402
     FLOPsAccountant,
@@ -398,4 +402,102 @@ def test_iso_flops_cap_is_hard(tmp_path: Path, arch: str) -> None:
     assert metrics["num_steps"] > 0
     # Never start a step that would overshoot the cap.
     assert metrics["total_flops"] <= cap
+
+
+def test_attention_distance_correlation_accepts_all_mask_ranks() -> None:
+    seq = 5
+    dist = (
+        torch.arange(seq).unsqueeze(0) - torch.arange(seq).unsqueeze(1)
+    ).abs().float()
+    attn = torch.softmax(-dist, dim=-1).unsqueeze(0).unsqueeze(0)
+    masks = (
+        torch.ones(seq, seq, dtype=torch.bool),
+        torch.ones(1, seq, dtype=torch.bool),
+        torch.ones(1, seq, seq, dtype=torch.bool),
+        torch.ones(1, 1, seq, seq, dtype=torch.bool),
+    )
+    for mask in masks:
+        corr = attention_distance_correlation(attn, dist, mask=mask)
+        assert len(corr) == 1
+        assert math.isfinite(corr[0])
+
+
+def test_tied_embeddings_keep_padding_row_zero() -> None:
+    model = _make_model("rope", "causal", tie_embeddings=True)
+    assert model.lm_head is not None
+    assert model.lm_head.weight is model.embedding.weight
+    pad = model.embedding.padding_idx
+    assert pad is not None
+    assert torch.count_nonzero(model.embedding.weight[pad]).item() == 0
+
+
+def test_causal_lm_flop_accounting_uses_s_minus_one() -> None:
+    pytest.importorskip("rdkit")
+    import train_baselines as tb
+
+    train = ["CCO", "CCN"]
+    val = ["CCO"]
+    codec = tb.TokenCodec("canonical")
+    codec.build_vocab(train)
+    args = tb.build_parser().parse_args(
+        [
+            "--task", "causal_lm",
+            "--tokenizer", "canonical",
+            "--pos-encoding", "rope",
+            "--arch", "causal",
+            "--device", "cpu",
+            "--preset", "tiny",
+            "--budget-sec", "60",
+            "--max-steps", "1",
+            "--max-seq-len", "32",
+            "--batch-size", "8",
+            "--amp", "none",
+            "--seed", "0",
+        ]
+    )
+    metrics = tb.train_language_model(
+        args, codec, train, val, torch.device("cpu")
+    )
+    expected = sum(
+        len(codec.encode_ids(smiles, add_special_tokens=True)) - 1
+        for smiles in train
+    )
+    assert int(metrics["tokens_processed"]) == expected
+
+
+def test_csv_bom_does_not_trigger_synthetic_fallback(tmp_path: Path) -> None:
+    import train_baselines as tb
+
+    path = tmp_path / "bom.csv"
+    path.write_bytes(b"\xef\xbb\xbfsmiles\nCCO\nCCN\n")
+    smiles, targets, synthetic = tb.load_raw_data("causal_lm", path)
+    assert smiles == ["CCO", "CCN"]
+    assert targets is None
+    assert synthetic is False
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "eval_track_a",
+        "eval_track_b",
+        "prepare_splits",
+        "run_cpu_distortion_baselines",
+    ],
+)
+def test_test_split_path_guards_check_all_components(module_name: str) -> None:
+    guard = importlib.import_module(module_name)._assert_not_test_path
+    bad_paths = (
+        Path("data/locked_test/val.smi"),
+        Path("data/tests/val.smi"),
+        Path("data/test/val.smi"),
+        Path("tests/frozen.parquet"),
+        Path("track_b_test.jsonl"),
+        Path("test_split.smi"),
+        Path(r"D:\data\locked_test\val.smi"),
+    )
+    for path in bad_paths:
+        with pytest.raises(RuntimeError):
+            guard(path)
+    guard(Path("data/splits/track_a_val.smi"))
 

@@ -14,6 +14,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -34,9 +35,21 @@ HARD_TIMEOUT_SEC = BUDGET_SEC * 2
 MAX_VRAM_MB = float(os.environ.get("MOLWARP_MAX_VRAM_MB", "22000.0"))
 
 
+_TEST_DIR_NAMES = frozenset({"test", "tests", "testing", "test_data", "testdata", "locked_test"})
+
+
 def _assert_not_test_path(path: Path) -> None:
-    lowered = str(path.resolve()).lower()
-    if "test" in lowered.split(os.sep)[-1] or "/test/" in lowered or "_test" in lowered or "test_" in lowered:
+    lowered = str(path.resolve()).lower().replace("\\", "/")
+    parts = [part for part in lowered.split("/") if part]
+    if not parts:
+        return
+    if any(part in _TEST_DIR_NAMES for part in parts[:-1]):
+        raise RuntimeError(f"FORBIDDEN: Refusing to access potential test split path: {path}")
+    name = parts[-1]
+    if "locked_test" in name:
+        raise RuntimeError(f"FORBIDDEN: Refusing to access potential test split path: {path}")
+    tokens = [token for token in re.split(r"[^a-z0-9]+", name) if token]
+    if any(token in _TEST_DIR_NAMES for token in tokens):
         raise RuntimeError(f"FORBIDDEN: Refusing to access potential test split path: {path}")
 
 

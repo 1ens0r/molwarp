@@ -510,7 +510,7 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
                     records.append(json.loads(line))
     elif path.suffix in (".csv", ".tsv"):
         delim = "\t" if path.suffix == ".tsv" else ","
-        with path.open("r", encoding="utf-8", newline="") as fh:
+        with path.open("r", encoding="utf-8-sig", newline="") as fh:
             records = [dict(row) for row in csv.DictReader(fh, delimiter=delim)]
     else:
         with path.open("r", encoding="utf-8") as fh:
@@ -1031,6 +1031,10 @@ def train_language_model(
                 attention = attention.to(device)
                 labels = labels.to(device)
 
+            # Causal LM predicts token t+1 from positions 0..t, so attention and
+            # FLOP accounting must use the S-1 input slice, not the full mask.
+            step_attention = attention[:, :-1] if task == "causal_lm" else attention
+
             # Hard iso-FLOPs cap: refuse to start a step whose exact FLOPs would
             # exceed the budget, so every arm stops at genuinely matched compute.
             if (
@@ -1038,15 +1042,14 @@ def train_language_model(
                 and args.iso_flops > 0
                 and accountant.num_steps > 0
                 and accountant.total_flops
-                + _batch_flops(accountant, inp.shape[0], inp.shape[1], attention)
+                + _batch_flops(accountant, inp.shape[0], inp.shape[1], step_attention)
                 > args.iso_flops
             ):
                 stop_reason = "iso_flops"
                 break
 
             with _autocast_context(amp_dtype, amp_enabled):
-                step_mask = attention[:, :-1] if task == "causal_lm" else attention
-                logits = model(inp, attention_mask=step_mask)
+                logits = model(inp, attention_mask=step_attention)
                 raw_loss = model.lm_loss(logits, labels)
             loss = raw_loss / grad_accum
             if scaler is not None:
@@ -1055,7 +1058,7 @@ def train_language_model(
                 loss.backward()
 
             # Exact per-microbatch FLOPs accounting (matches optimizer work).
-            accountant.record_step(inp.shape[0], inp.shape[1], attention)
+            accountant.record_step(inp.shape[0], inp.shape[1], step_attention)
             accum += 1
             if accum >= grad_accum:
                 if scaler is not None:

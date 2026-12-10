@@ -1,7 +1,7 @@
 # `molwarp` Mathematical Specification & Engineering Contract
 
-> **Ground Truth Source:** [spatial_distortion_ground_truth.md](literature/spatial_distortion_ground_truth.md)  
-> **Status:** Stage 3 $\mathcal{W}^*$ Frozen & Formally Verified in Lean 4 (`formal/MolWarpMetric.lean`); Ready for Stage 4 `MolWarpTokenizer` Autoresearch  
+> **Ground Truth Source:** [spatial_distortion_ground_truth.md](literature/spatial_distortion_ground_truth.md)
+> **Status:** Stage 3 $\mathcal{W}^*$ Frozen & Lean 4 Verified (`formal/MolWarpMetric.lean`, pinned `formal/lean-toolchain` = `leanprover/lean4:v4.36.0`); Stage 4 `MolWarpTokenizer` Promoted
 > **Scope:** Exact definitions of atom-to-token alignment, 2D topological distortion, 3D Boltzmann-averaged conformational distortion, the frozen MolWarp Spectral-Conformational Padé Distortion Functional $\mathcal{W}^*$, bijective serialization contracts, and iso-FLOPs compute accounting.
 
 ---
@@ -108,23 +108,25 @@ $$\psi_\rho^{(1)}(\delta) = \frac{\delta}{\delta + \rho} \in [0, 1), \qquad \psi
    $$\mathcal{N}_{\text{2D}} = \sum_{e \in E} c_e\,\phi_e(\delta_T(e)), \qquad \mathcal{D}_{\text{2D}} = \sum_{e \in E} c_e$$
 
 2. **3D Conformational Folding Channel ($\mathcal{N}_{\text{3D}}, \mathcal{D}_{\text{3D}}$):**
-   Over all connected non-bonded heavy-atom pairs $P_{\ge 2} = \{ (u, v) : u < v,\ d_G(u, v) \ge 2,\ \bar{r}_{uv} > 0 \}$ (unifying MMFF/AMBER 1,3-angles $d_G=2$, 1,4-torsions $d_G=3$, and long-range through-space contacts $d_G \ge 4$ with zero arbitrary cutoff $r_c$):
+   Over all connected non-bonded heavy-atom pairs $P_{\ge 2} = \{ (u, v) : u < v,\ d_G(u, v) \ge 2,\ \bar{r}_{uv} > 10^{-6}\text{ \AA},\ \bar{r}_{uv}\text{ finite} \}$ (unifying MMFF/AMBER 1,3-angles $d_G=2$, 1,4-torsions $d_G=3$, and long-range through-space contacts $d_G \ge 4$ with zero arbitrary cutoff $r_c$; disconnected pairs with $d_G = -1$ are excluded):
    $$w_{uv}^{\text{3D}} = \lambda \left(\frac{d_G(u, v)}{\bar{r}_{uv}}\right)^4, \qquad \mathcal{N}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}}\,\psi_\rho^{(2)}(\delta_T(u, v)), \qquad \mathcal{D}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}}$$
-   with unified coupling constant $\lambda = 5.0$ (governing both the 3D folding channel and the dual-scale non-ring linear stretch).
+   with unified coupling constant $\lambda = 5.0$ (dimensionless in the 2D non-ring linear term $\eta = \lambda$, and implicitly carrying $\text{\AA}^4$ units in $w_{uv}^{\text{3D}}$ so $\mathcal{N}_{\text{3D}}, \mathcal{D}_{\text{3D}}$ combine with dimensionless $\mathcal{N}_{\text{2D}}, \mathcal{D}_{\text{2D}}$ under RDKit's Ångström coordinate convention).
 
 3. **Unified Padé Partition Functional ($\mathcal{W}^*$, `molwarp_distortion_W`):**
-   $$\mathcal{N} = \mathcal{N}_{\text{2D}} + \mathcal{N}_{\text{3D}}, \qquad \mathcal{D} = \mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}}, \qquad \mathcal{W}^*(G, C_{\text{3D}}, p) = \begin{cases} \dfrac{\mathcal{N}}{\mathcal{N} + \mathcal{D}} & \text{if } \mathcal{D} > 0 \\[8pt] 0.0 & \text{otherwise} \end{cases}$$
-   Equivalently, $\mathcal{W}^* = \frac{\bar{\mathcal{E}}}{1 + \bar{\mathcal{E}}}$, where the unified interaction-graph free energy $\bar{\mathcal{E}} = \mathcal{N}/\mathcal{D}$ satisfies the exact convex decomposition $\bar{\mathcal{E}} = (1 - \alpha_{\text{3D}})\,\bar{\mathcal{E}}_{\text{2D}} + \alpha_{\text{3D}}\,\bar{\mathcal{E}}_{\text{3D}}$ with $\alpha_{\text{3D}} = \mathcal{D}_{\text{3D}} / (\mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}})$.
+   $$\mathcal{N} = \mathcal{N}_{\text{2D}} + \mathcal{N}_{\text{3D}}, \qquad \mathcal{D} = \mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}}, \qquad \mathcal{W}^*(G, C_{\text{3D}}, p) = \begin{cases} \dfrac{\mathcal{N}}{\mathcal{N} + \mathcal{D}} & \text{if } n \ge 2,\ L \ge 2,\ \mathcal{D} > 0 \\[8pt] 0.0 & \text{otherwise} \end{cases}$$
+   Equivalently, $\mathcal{W}^* = \frac{\bar{\mathcal{E}}}{1 + \bar{\mathcal{E}}}$, where the normalized rational score $\bar{\mathcal{E}} = \mathcal{N}/\mathcal{D}$ satisfies the exact convex decomposition $\bar{\mathcal{E}} = (1 - \alpha_{\text{3D}})\,\bar{\mathcal{E}}_{\text{2D}} + \alpha_{\text{3D}}\,\bar{\mathcal{E}}_{\text{3D}}$ with $\alpha_{\text{3D}} = \mathcal{D}_{\text{3D}} / (\mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}})$. Because $\psi_\rho^{(1)}, \psi_\rho^{(2)} < 1$ and $\phi_{\text{non-ring}} < 1 + \lambda = 6$, the sharp upper bounds are $\mathcal{W}^*_{\text{2D}} \in [0, 6/7)$, $\mathcal{W}^*_{\text{3D}} \in [0, 1/2)$, and $\mathcal{W}^* \in [0, 6/7) \subset [0, 1)$. By concavity of $x/(1+x)$, $\mathcal{W}^* \ge (1-\alpha_{\text{3D}})\,\mathcal{W}^*_{\text{2D}} + \alpha_{\text{3D}}\,\mathcal{W}^*_{\text{3D}}$.
 
 ### 5.2 Formal Lean 4 Theorems (`formal/MolWarpMetric.lean`, Zero `sorry`s)
 
-All six foundational axioms are formally proved in pure, Mathlib-free Lean 4 (`formal/MolWarpMetric.lean`, check with `lean formal/MolWarpMetric.lean`):
+All six foundational properties are formally proved as theorems in pure, Mathlib-free Lean 4 (`formal/MolWarpMetric.lean`, pinned toolchain `formal/lean-toolchain` = `leanprover/lean4:v4.36.0`; verify with `lean formal/MolWarpMetric.lean`):
 1. **Non-negativity** (`molwarpW_nonneg`): $0 \le \mathcal{W}^*(G, C_{\text{3D}}, p)$.
 2. **Strict Upper Boundedness** (`molwarpW_lt_one`, `molwarpW_le_one`): $\mathcal{W}^* < 1$ whenever $\mathcal{D} > 0$, and $\mathcal{W}^* \le 1$ unconditionally.
-3. **Zero-Distortion Trivial & Linear-Path Identities** (`molwarpW_edgeless_zero`, `molwarpW_path_2d_zero`): $\mathcal{W}^* = 0$ on edgeless / single-atom graphs, and $\mathcal{W}^*_{\text{2D}} = 0$ identically on any undistorted linear path ($|p(u) - p(v)| \le 1\ \forall e \in E$) regardless of chain length $n$.
-4. **Isomorphism / Vertex-Relabeling Invariance** (`molwarpW_relabel_invariant`): $\mathcal{W}^*(\sigma(G), \sigma(C_{\text{3D}}), p \circ \sigma^{-1}) = \mathcal{W}^*(G, C_{\text{3D}}, p)$ for every vertex bijection $\sigma$.
-5. **Monotonicity & Strict Edge-Stretch Monotonicity** (`molwarpW_mono_stretch`, `molwarpW_strict_mono_edge_stretch`): Non-decreasing under pointwise span expansion, and **strictly increasing** whenever any positively weighted covalent bond increases its excess stretch $\delta_T(e)$.
+3. **Zero-Distortion Trivial & Linear-Path Identities** (`molwarpW_edgeless_zero`, `molwarpW_path_2d_zero`): $\mathcal{W}^* = 0$ on empty graphs with no edges and no contacts, and $\mathcal{W}^*_{\text{2D}} = 0$ identically on any undistorted 2D linear path ($|p(u) - p(v)| \le 1\ \forall e \in E$) with empty 3D contacts regardless of chain length $n$.
+4. **Vertex-Relabeling Invariance** (`molwarpW_relabel_invariant`): $\mathcal{W}^*(\sigma(G), \sigma(C_{\text{3D}}), p') = \mathcal{W}^*(G, C_{\text{3D}}, p)$ for any vertex map $\sigma : V \to W$ satisfying $p' \circ \sigma = p$ (in particular every graph isomorphism / bijection).
+5. **Monotonicity & Strict Stretch Monotonicity** (`molwarpW_mono_stretch`, `molwarpW_strict_mono_edge_stretch`, `molwarpW_strict_mono_contact_stretch`): Non-decreasing under pointwise span expansion, and **strictly increasing** whenever any positively weighted covalent bond or positively weighted 3D contact increases its excess stretch $\delta_T$.
 6. **Exact 2D + 3D Convex Decomposition & Padé Representation** (`freeEnergy_convex_decomp`, `molwarpW_eq_pade_freeEnergy`): $\bar{\mathcal{E}} = (1 - \alpha_{\text{3D}})\,\bar{\mathcal{E}}_{\text{2D}} + \alpha_{\text{3D}}\,\bar{\mathcal{E}}_{\text{3D}}$ and $\mathcal{W}^* = \bar{\mathcal{E}} / (1 + \bar{\mathcal{E}})$.
+
+*(Formalization boundary: `formal/MolWarpMetric.lean` verifies the exact `NNRat` Padé/stretch algebra over `Nat`-valued placements $p : V \to \mathbb{N}$ and abstract positive/non-negative `NNRat` weights; it does not formalize RDKit conformer generation, floating-point rounding, the specific $c_e = (1+\beta\mathbf{1}_{\text{ring}})\max(\operatorname{bo}, 1)$ / $w_{uv}^{\text{3D}} = \lambda(d_G/\bar{r}_{uv})^4$ weight formulas, or the external $\le 2$ heavy-atoms/token tokenizer contract.)*
 
 ### 5.3 Stage 3 Empirical Dominance & Leave-One-Term-Out Ablation (500-Bootstrap OOF CV)
 
@@ -146,9 +148,9 @@ Track A (`autoresearch/eval_track_a.py`) optimizes the mean frozen **`molwarp_di
 
 ### Required Return Schema of `molwarp.measure.compute_distortion(mol, tokens)`
 Must return a `dict[str, float]` containing at least:
-- `"molwarp_distortion_W"`: frozen $\mathcal{W}^* \in [0, 1)$ (primary Stage 4 optimization metric)
-- `"molwarp_w_2d"`: 2D covalent free-energy component $\bar{\mathcal{E}}_{\text{2D}} / (1 + \bar{\mathcal{E}}_{\text{2D}}) \in [0, 1)$
-- `"molwarp_w_3d"`: 3D conformational free-energy component $\bar{\mathcal{E}}_{\text{3D}} / (1 + \bar{\mathcal{E}}_{\text{3D}}) \in [0, 1)$
+- `"molwarp_distortion_W"`: frozen $\mathcal{W}^* \in [0, 6/7) \subset [0, 1)$ (primary Stage 4 optimization metric)
+- `"molwarp_w_2d"`: 2D covalent free-energy component $\bar{\mathcal{E}}_{\text{2D}} / (1 + \bar{\mathcal{E}}_{\text{2D}}) \in [0, 6/7) \subset [0, 1)$
+- `"molwarp_w_3d"`: 3D conformational free-energy component $\bar{\mathcal{E}}_{\text{3D}} / (1 + \bar{\mathcal{E}}_{\text{3D}}) \in [0, 1/2) \subset [0, 1)$
 - `"norm_edge_span"`: $\bar{D}_{\text{2D,span}} \in [0, 1]$
 - `"norm_bandwidth"`: $\bar{D}_{\text{2D,bw}} \in [0, 1]$
 - `"boltzmann_3d_distortion"`: $\bar{D}_{\text{3D,Boltzmann}} \in [0, 1]$

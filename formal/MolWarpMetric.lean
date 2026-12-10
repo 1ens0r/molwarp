@@ -26,9 +26,15 @@ where:
       N = N_2D + N_3D,   D = D_2D + D_3D,
       W* = if D = 0 then 0 else N / (N + D).
 
-Because `W*` is purely rational (no `exp`, `log`, or fractional roots), all six
-core NeurIPS mathematical theorems are proved constructively over exact
-non-negative rationals `NNRat` in pure Lean 4 (`Init` only, zero `sorry`s):
+Because `W*` is purely rational (no `exp`, `log`, or fractional roots), all core
+NeurIPS mathematical theorems are proved constructively over exact
+non-negative rationals `NNRat` in pure Lean 4 (`Init` only, zero `sorry`s).
+
+Weights (`CovEdge.weight`, `Contact3D.weight`) are abstract `NNRat`s carrying
+only the hypotheses stated below, and placements are Nat-valued
+(`p : V -> Nat`).  The ring/3D coupling constants (`beta`, `lam`) and the
+`(d_G / r_bar)^4` contact weight are therefore folded into the abstract weights
+rather than formalized as separate fields.
 
   1. `molwarpW_nonneg`             : 0 <= W*(G, C_3D, p)
   2. `molwarpW_le_one`             : W*(G, C_3D, p) <= 1 (and `< 1` whenever `D > 0`)
@@ -36,7 +42,8 @@ non-negative rationals `NNRat` in pure Lean 4 (`Init` only, zero `sorry`s):
      `molwarpW_path_2d_zero`       : W*_2D = 0 on any undistorted linear path (`|p(u)-p(v)| <= 1`)
   4. `molwarpW_relabel_invariant`  : Exact invariance under arbitrary vertex relabeling / isomorphism
   5. `molwarpW_mono_stretch`       : Non-decreasing under pointwise span expansion
-     `molwarpW_strict_mono_stretch`: Strictly increasing when any positively weighted edge/contact stretches
+     `molwarpW_strict_mono_edge_stretch`    : Strictly increasing when a positively weighted edge stretches
+     `molwarpW_strict_mono_contact_stretch` : Strictly increasing when a positively weighted contact stretches
   6. `freeEnergy_convex_decomp`    : Exact 2D + 3D convex decomposition of `E = N / D`
      `molwarpW_eq_pade_freeEnergy` : Exact identity `W* = E / (1 + E)`
 
@@ -71,6 +78,10 @@ def Lt (a b : NNRat) : Prop := a.num * b.den < b.num * a.den
 
 /-- Strict positivity `a > 0` (equivalent to `a.num > 0`). -/
 def Pos (a : NNRat) : Prop := 0 < a.num
+
+instance decidablePos (a : NNRat) : Decidable (Pos a) := by
+  unfold Pos
+  infer_instance
 
 infix:50 " ≈ᵣ " => Eqv
 infix:50 " ≤ᵣ " => Le
@@ -129,18 +140,18 @@ theorem add_le_add {a b c d : NNRat} (hab : a ≤ᵣ b) (hcd : c ≤ᵣ d) :
     have hmul := Nat.mul_le_mul_right (c.den * d.den) hab
     calc
       a.num * c.den * (b.den * d.den) = a.num * b.den * (c.den * d.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
       _ ≤ b.num * a.den * (c.den * d.den) := hmul
       _ = b.num * d.den * (a.den * c.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
   have h2 : c.num * a.den * (b.den * d.den) ≤ d.num * b.den * (a.den * c.den) := by
     have hmul := Nat.mul_le_mul_right (a.den * b.den) hcd
     calc
       c.num * a.den * (b.den * d.den) = c.num * d.den * (a.den * b.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
       _ ≤ d.num * c.den * (a.den * b.den) := hmul
       _ = d.num * b.den * (a.den * c.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
   rw [Nat.add_mul, Nat.add_mul]
   exact Nat.add_le_add h1 h2
 
@@ -153,20 +164,44 @@ theorem add_lt_add_left {a b c d : NNRat} (hab : a <ᵣ b) (hcd : c ≤ᵣ d) :
     have hmul := Nat.mul_lt_mul_of_pos_right hab hpos
     calc
       a.num * c.den * (b.den * d.den) = a.num * b.den * (c.den * d.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
       _ < b.num * a.den * (c.den * d.den) := hmul
       _ = b.num * d.den * (a.den * c.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
   have h2 : c.num * a.den * (b.den * d.den) ≤ d.num * b.den * (a.den * c.den) := by
     have hmul := Nat.mul_le_mul_right (a.den * b.den) hcd
     calc
       c.num * a.den * (b.den * d.den) = c.num * d.den * (a.den * b.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
       _ ≤ d.num * c.den * (a.den * b.den) := hmul
       _ = d.num * b.den * (a.den * c.den) := by
-        simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+        simp [Nat.mul_left_comm, Nat.mul_comm]
   rw [Nat.add_mul, Nat.add_mul]
   exact Nat.add_lt_add_of_lt_of_le h1 h2
+
+theorem add_le_add_lt {a b c d : NNRat} (hab : a ≤ᵣ b) (hcd : c <ᵣ d) :
+    (a +ᵣ c) <ᵣ (b +ᵣ d) := by
+  show (a.num * c.den + c.num * a.den) * (b.den * d.den) <
+       (b.num * d.den + d.num * b.den) * (a.den * c.den)
+  have h1 : a.num * c.den * (b.den * d.den) ≤ b.num * d.den * (a.den * c.den) := by
+    have hmul := Nat.mul_le_mul_right (c.den * d.den) hab
+    calc
+      a.num * c.den * (b.den * d.den) = a.num * b.den * (c.den * d.den) := by
+        simp [Nat.mul_left_comm, Nat.mul_comm]
+      _ ≤ b.num * a.den * (c.den * d.den) := hmul
+      _ = b.num * d.den * (a.den * c.den) := by
+        simp [Nat.mul_left_comm, Nat.mul_comm]
+  have h2 : c.num * a.den * (b.den * d.den) < d.num * b.den * (a.den * c.den) := by
+    have hpos : 0 < a.den * b.den := Nat.mul_pos a.den_pos b.den_pos
+    have hmul := Nat.mul_lt_mul_of_pos_right hcd hpos
+    calc
+      c.num * a.den * (b.den * d.den) = c.num * d.den * (a.den * b.den) := by
+        simp [Nat.mul_left_comm, Nat.mul_comm]
+      _ < d.num * c.den * (a.den * b.den) := hmul
+      _ = d.num * b.den * (a.den * c.den) := by
+        simp [Nat.mul_left_comm, Nat.mul_comm]
+  rw [Nat.add_mul, Nat.add_mul]
+  exact Nat.add_lt_add_of_le_of_lt h1 h2
 
 theorem mul_le_mul_left (w : NNRat) {a b : NNRat} (hab : a ≤ᵣ b) :
     (w *ᵣ a) ≤ᵣ (w *ᵣ b) := by
@@ -174,10 +209,10 @@ theorem mul_le_mul_left (w : NNRat) {a b : NNRat} (hab : a ≤ᵣ b) :
   have hmul := Nat.mul_le_mul_left (w.num * w.den) hab
   calc
     (w.num * a.num) * (w.den * b.den) = (w.num * w.den) * (a.num * b.den) := by
-      simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+      simp [Nat.mul_left_comm, Nat.mul_comm]
     _ ≤ (w.num * w.den) * (b.num * a.den) := hmul
     _ = (w.num * b.num) * (w.den * a.den) := by
-      simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+      simp [Nat.mul_left_comm, Nat.mul_comm]
 
 theorem mul_lt_mul_left {w a b : NNRat} (hw : Pos w) (hab : a <ᵣ b) :
     (w *ᵣ a) <ᵣ (w *ᵣ b) := by
@@ -186,10 +221,10 @@ theorem mul_lt_mul_left {w a b : NNRat} (hw : Pos w) (hab : a <ᵣ b) :
   have hmul := Nat.mul_lt_mul_of_pos_left hab hpos
   calc
     (w.num * a.num) * (w.den * b.den) = (w.num * w.den) * (a.num * b.den) := by
-      simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+      simp [Nat.mul_left_comm, Nat.mul_comm]
     _ < (w.num * w.den) * (b.num * a.den) := hmul
     _ = (w.num * b.num) * (w.den * a.den) := by
-      simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+      simp [Nat.mul_left_comm, Nat.mul_comm]
 
 /-- Rational Padé map `x / (x + s)` for `s > 0`. -/
 def pade (x s : NNRat) (hs : Pos s) : NNRat :=
@@ -203,7 +238,7 @@ theorem pade_lt_one (x s : NNRat) (hs : Pos s) : pade x s hs <ᵣ one := by
       x.den * (x.num * s.den + s.num * x.den) =
       x.num * (x.den * s.den) + x.den * (s.num * x.den) := by
     rw [Nat.mul_add]
-    simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+    simp [Nat.mul_left_comm]
   rw [Nat.mul_one, Nat.one_mul, heq]
   exact Nat.lt_add_of_pos_right hpos
 
@@ -219,22 +254,22 @@ theorem pade_mono {x y s : NNRat} (hs : Pos s) (hxy : x ≤ᵣ y) :
     calc
       x.num * x.den * s.den * y.den * s.num * y.den
           = (x.num * y.den) * (x.den * y.den * s.den * s.num) := by
-            simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+            simp [Nat.mul_left_comm, Nat.mul_comm]
       _ ≤ (y.num * x.den) * (x.den * y.den * s.den * s.num) := hmul
       _ = y.num * y.den * s.den * x.den * s.num * x.den := by
-            simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+            simp [Nat.mul_left_comm, Nat.mul_comm]
   have hL :
       (x.num * (x.den * s.den)) * (y.den * (y.num * s.den + s.num * y.den)) =
       (x.num * y.num * x.den * y.den * s.den * s.den) +
       (x.num * x.den * s.den * y.den * s.num * y.den) := by
     rw [Nat.mul_add, Nat.mul_add]
-    simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+    simp [Nat.mul_left_comm, Nat.mul_comm]
   have hR :
       (y.num * (y.den * s.den)) * (x.den * (x.num * s.den + s.num * x.den)) =
       (x.num * y.num * x.den * y.den * s.den * s.den) +
       (y.num * y.den * s.den * x.den * s.num * x.den) := by
     rw [Nat.mul_add, Nat.mul_add]
-    simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+    simp [Nat.mul_left_comm, Nat.mul_comm]
   rw [hL, hR]
   exact Nat.add_le_add_left hcross _
 
@@ -252,22 +287,22 @@ theorem pade_strict_mono {x y s : NNRat} (hs : Pos s) (hxy : x <ᵣ y) :
     calc
       x.num * x.den * s.den * y.den * s.num * y.den
           = (x.num * y.den) * (x.den * y.den * s.den * s.num) := by
-            simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+            simp [Nat.mul_left_comm, Nat.mul_comm]
       _ < (y.num * x.den) * (x.den * y.den * s.den * s.num) := hmul
       _ = y.num * y.den * s.den * x.den * s.num * x.den := by
-            simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+            simp [Nat.mul_left_comm, Nat.mul_comm]
   have hL :
       (x.num * (x.den * s.den)) * (y.den * (y.num * s.den + s.num * y.den)) =
       (x.num * y.num * x.den * y.den * s.den * s.den) +
       (x.num * x.den * s.den * y.den * s.num * y.den) := by
     rw [Nat.mul_add, Nat.mul_add]
-    simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+    simp [Nat.mul_left_comm, Nat.mul_comm]
   have hR :
       (y.num * (y.den * s.den)) * (x.den * (x.num * s.den + s.num * x.den)) =
       (x.num * y.num * x.den * y.den * s.den * s.den) +
       (y.num * y.den * s.den * x.den * s.num * x.den) := by
     rw [Nat.mul_add, Nat.mul_add]
-    simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+    simp [Nat.mul_left_comm, Nat.mul_comm]
   rw [hL, hR]
   exact Nat.add_lt_add_left hcross _
 
@@ -277,7 +312,7 @@ theorem pade_free_energy_eq (N D : NNRat) (hD : Pos D) :
   show ((N.num * D.den) * ((N.den * D.num) * 1)) * (N.den * (N.num * D.den + D.num * N.den)) =
        (N.num * (N.den * D.den)) *
        ((N.den * D.num) * ((N.num * D.den) * 1 + 1 * (N.den * D.num)))
-  simp [Nat.mul_add, Nat.add_mul, Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+  simp [Nat.mul_add, Nat.mul_left_comm, Nat.mul_comm]
 
 /-- Exact convex 2D + 3D decomposition identity:
     `((D2 / (D2 + D3)) * (N2 / D2) + (D3 / (D2 + D3)) * (N3 / D3)) = (N2 + N3) / (D2 + D3)`. -/
@@ -320,7 +355,7 @@ theorem listSum_mono {α : Type} (f g : α → NNRat) (xs : List α)
   induction xs with
   | nil => exact le_refl zero
   | cons a tl ih =>
-    have ha : f a ≤ᵣ g a := h a (List.mem_cons_self _ _)
+    have ha : f a ≤ᵣ g a := h a (List.mem_cons_self)
     have htl : listSum (tl.map f) ≤ᵣ listSum (tl.map g) :=
       ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
     exact add_le_add ha htl
@@ -341,7 +376,7 @@ theorem listSum_strict_mono {α : Type} (f g : α → NNRat) (xs : List α)
         listSum_mono f g tl (fun y hy => hle y (List.mem_cons_of_mem _ hy))
       exact add_lt_add_left hfx htl
     | tail _ hmem_tl =>
-      have ha : f a ≤ᵣ g a := hle a (List.mem_cons_self _ _)
+      have ha : f a ≤ᵣ g a := hle a (List.mem_cons_self)
       have htl : listSum (tl.map f) <ᵣ listSum (tl.map g) :=
         ih (fun y hy => hle y (List.mem_cons_of_mem _ hy)) ⟨x, hmem_tl, hfx⟩
       -- Commute `add_lt_add_left` by proving directly via Nat arithmetic
@@ -356,7 +391,7 @@ theorem listSum_strict_mono {α : Type} (f g : α → NNRat) (xs : List α)
         calc
           (f a).num * (listSum (tl.map f)).den * ((g a).den * (listSum (tl.map g)).den)
               = ((f a).num * (g a).den) * ((listSum (tl.map f)).den * (listSum (tl.map g)).den) := by
-                simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
+                simp [Nat.mul_assoc, Nat.mul_left_comm]
           _ ≤ ((g a).num * (f a).den) * ((listSum (tl.map f)).den * (listSum (tl.map g)).den) := hmul
           _ = (g a).num * (listSum (tl.map g)).den * ((f a).den * (listSum (tl.map f)).den) := by
                 simp [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
@@ -389,8 +424,10 @@ structure CovEdge (V : Type) where
   weight : NNRat
   weight_pos : Pos weight
 
-/-- A 3D conformational non-bonded pair `(u, v)` (`d_G >= 2`) with weight
-    `lam * (d_G / r_bar)^4 >= 0`. -/
+/-- A 3D conformational pair `(u, v)` with an abstract non-negative rational
+    weight.  This structure deliberately does NOT enforce `d_G(u, v) >= 2`,
+    `r_bar(u, v) > 0`, or `weight = lam * (d_G / r_bar)^4`: callers supply any
+    abstract `NNRat` weight, and the theorems below hold for all such weights. -/
 structure Contact3D (V : Type) where
   u : V
   v : V
@@ -465,9 +502,7 @@ def freeEnergy {V : Type} (params : MolWarpParams) (G : MolGraph V) (p : V → N
 
 /-- The frozen MolWarp Spatial Distortion Functional `W*(G, C_3D, p) = N / (N + D)`. -/
 def molwarpW {V : Type} (params : MolWarpParams) (G : MolGraph V) (p : V → Nat) : NNRat :=
-  let N := totalNum params G p
-  let D := totalDen G
-  if hD : Pos D then pade N D hD else zero
+  if hD : Pos (totalDen G) then pade (totalNum params G p) (totalDen G) hD else zero
 
 /-! ## Section 3: Helper Lemmas for Potential Monotonicity & Path Zero -/
 
@@ -583,7 +618,7 @@ theorem molwarpW_path_2d_zero {V : Type} (params : MolWarpParams)
     induction edges with
     | nil => rfl
     | cons e tl ih =>
-      have he : tokenSpan p e.u e.v ≤ 1 := hadj e (List.mem_cons_self _ _)
+      have he : tokenSpan p e.u e.v ≤ 1 := hadj e (List.mem_cons_self)
       have hd : excessStretch p e.u e.v = 0 := excessStretch_zero_of_le_one p e.u e.v he
       have hphi : (edgePhi params e.isRing (excessStretch p e.u e.v)).num = 0 := by
         rw [hd]; exact edgePhi_zero params e.isRing
@@ -693,6 +728,36 @@ theorem molwarpW_strict_mono_edge_stretch {V : Type} (params : MolWarpParams)
   simp [hD]
   exact pade_strict_mono hD hN
 
+/-- **Theorem 5c (Strict Monotonicity under 3D Contact Stretch):**
+    If no edge or contact shrinks and at least one positively weighted 3D contact
+    strictly increases its excess token stretch, then `W*` **strictly increases**. -/
+theorem molwarpW_strict_mono_contact_stretch {V : Type} (params : MolWarpParams)
+    (G : MolGraph V) (p1 p2 : V → Nat)
+    (hD : Pos (totalDen G))
+    (he : ∀ e ∈ G.edges, excessStretch p1 e.u e.v ≤ excessStretch p2 e.u e.v)
+    (hc : ∀ c ∈ G.contacts, excessStretch p1 c.u c.v ≤ excessStretch p2 c.u c.v)
+    (hstrict : ∃ c ∈ G.contacts, Pos c.weight ∧
+      excessStretch p1 c.u c.v < excessStretch p2 c.u c.v) :
+    molwarpW params G p1 <ᵣ molwarpW params G p2 := by
+  have hN2 : num2D params G p1 ≤ᵣ num2D params G p2 := by
+    unfold num2D
+    apply listSum_mono
+    intro e hmem
+    exact mul_le_mul_left e.weight (edgePhi_mono params e.isRing (he e hmem))
+  have hN3 : num3D params G p1 <ᵣ num3D params G p2 := by
+    unfold num3D
+    apply listSum_strict_mono
+    · intro c hmem
+      exact mul_le_mul_left c.weight (psiQuad_mono params (hc c hmem))
+    · rcases hstrict with ⟨c, hmem, hpos, hlt⟩
+      exact ⟨c, hmem, mul_lt_mul_left hpos (psiQuad_strict_mono params hlt)⟩
+  have hN : totalNum params G p1 <ᵣ totalNum params G p2 := by
+    unfold totalNum
+    exact add_le_add_lt hN2 hN3
+  unfold molwarpW
+  simp [hD]
+  exact pade_strict_mono hD hN
+
 /-- **Theorem 6a (Exact 2D + 3D Convex Decomposition of Free Energy):**
     Whenever both 2D covalent and 3D conformational denominators are positive, the unified
     free energy `E = N / D` decomposes identically as the exact convex combination
@@ -718,7 +783,7 @@ theorem molwarpW_eq_pade_freeEnergy {V : Type} (params : MolWarpParams)
     (G : MolGraph V) (p : V → Nat) (hD : Pos (totalDen G)) :
     pade (freeEnergy params G p) one Nat.zero_lt_one ≈ᵣ molwarpW params G p := by
   unfold freeEnergy safeDiv molwarpW
-  simp only [show 0 < (totalDen G).num from hD, ↓reduceDIte]
+  simp only [hD, show 0 < (totalDen G).num from hD, ↓reduceDIte]
   exact pade_free_energy_eq (totalNum params G p) (totalDen G) hD
 
 end MolWarp

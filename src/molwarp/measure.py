@@ -75,6 +75,7 @@ _SPECIAL_TOKENS = {
     "[start]",
     "[end]",
     "<mask>",
+    "<smiles>",
 }
 
 # SELFIES control symbols (branches / rings / no-ops) emit no atom.
