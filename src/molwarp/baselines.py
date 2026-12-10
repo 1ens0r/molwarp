@@ -26,6 +26,7 @@ from .opensmiles import (
     rcm_order,
     spectral_order,
 )
+from .tokenizer import MolWarpTokenizer
 
 _DEFAULT_BPE_CORPUS: Tuple[str, ...] = (
     "CCO",
@@ -368,6 +369,10 @@ _TOKENIZER_REGISTRY.update(
         "atomin_smiles": AtomInSmilesTokenizer,
         "selfiestokenizer": SelfiesTokenizer,
         "safetokenizer": SafeTokenizer,
+        # Promoted Stage 4 production tokenizer (kept out of the baseline
+        # FIXED_VOCAB_BASELINES/EXTERNAL_BASELINES lists so those stay intact).
+        "molwarp": MolWarpTokenizer,
+        "molwarptokenizer": MolWarpTokenizer,
     }
 )
 
@@ -391,6 +396,8 @@ def get_tokenizer(name: str) -> BaseMolWarpTokenizer:
                 tokenizer_cls = cls
                 break
     if tokenizer_cls is None:
-        available = ", ".join(sorted(set(FIXED_VOCAB_BASELINES) | set(EXTERNAL_BASELINES)))
+        available = ", ".join(
+            sorted(set(FIXED_VOCAB_BASELINES) | set(EXTERNAL_BASELINES) | {"molwarp"})
+        )
         raise KeyError(f"Unknown tokenizer {name!r}. Available: {available}")
     return tokenizer_cls()
