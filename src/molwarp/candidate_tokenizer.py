@@ -318,8 +318,17 @@ class CandidateTokenizer(BaseMolWarpTokenizer):
             orders.append(_dfs(adj, root))
         best_tokens: List[str] = []
         best_proxy = None
+        seen_orders = set()
+        seen_smiles = set()
         for order in orders:
+            order_key = tuple(order)
+            if order_key in seen_orders:
+                continue
+            seen_orders.add(order_key)
             smiles = _render(mol, order)
+            if smiles in seen_smiles:
+                continue
+            seen_smiles.add(smiles)
             arrays = _bond_arrays(Chem.MolFromSmiles(smiles))
             for tokens in (_greedy_lex(smiles), _structural_lex(smiles)):
                 score = _proxy_w(arrays, _atom_positions(smiles, tokens))
