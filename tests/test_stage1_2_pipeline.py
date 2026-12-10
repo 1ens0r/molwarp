@@ -27,6 +27,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,35 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS_DIR = REPO_ROOT / "experiments"
 if str(EXPERIMENTS_DIR) not in sys.path:
     sys.path.insert(0, str(EXPERIMENTS_DIR))
+
+
+def _usable_bash() -> str:
+    """Return a working bash executable, or skip when none is available."""
+    candidates: list[str] = []
+    if sys.platform == "win32":
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if git_bash.exists():
+            candidates.append(str(git_bash))
+        which = shutil.which("bash")
+        if which:
+            candidates.append(which)
+    else:
+        candidates.append(shutil.which("bash") or "bash")
+
+    for candidate in candidates:
+        try:
+            probe = subprocess.run(
+                [candidate, "-c", "exit 0"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0:
+            return candidate
+    pytest.skip("no usable bash executable (install Git Bash or bash)")
+
 
 import download_datasets as dd  # noqa: E402
 
@@ -378,7 +408,11 @@ def test_stage1_2_scripts_are_valid_and_consistent() -> None:
     sh_text = sh_path.read_text(encoding="utf-8")
     ps1_text = ps1_path.read_text(encoding="utf-8")
 
-    result = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True)
+    result = subprocess.run(
+        [_usable_bash(), "-n", sh_path.as_posix()],
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
 
     code, state = _strip_powershell(ps1_text)

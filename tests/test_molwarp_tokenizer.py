@@ -38,7 +38,10 @@ if str(SRC_DIR) not in sys.path:
 from molwarp import MOLWARP_STATIC_VOCAB, MolWarpTokenizer  # noqa: E402
 from molwarp.baselines import get_tokenizer  # noqa: E402
 from molwarp.candidate_tokenizer import CandidateTokenizer  # noqa: E402
-from molwarp.measure import compute_distortion  # noqa: E402
+from molwarp.measure import (  # noqa: E402
+    compute_boltzmann_3d_distances,
+    compute_distortion,
+)
 from molwarp.tokenizer import _atom_count  # noqa: E402
 
 VAL_SPLIT = REPO_ROOT / "autoresearch" / "splits" / "track_a_val.smi"
@@ -153,11 +156,26 @@ def val_smiles() -> list[str]:
 
 @pytest.fixture(scope="module")
 def conformer_cache() -> dict:
-    assert CONFORMER_CACHE.exists(), CONFORMER_CACHE
-    with CONFORMER_CACHE.open("rb") as fh:
-        payload = pickle.load(fh)
-    assert isinstance(payload, dict) and payload
-    return payload
+    if CONFORMER_CACHE.exists():
+        with CONFORMER_CACHE.open("rb") as fh:
+            payload = pickle.load(fh)
+        assert isinstance(payload, dict) and payload
+        return payload
+
+    # Clean checkouts do not carry the gitignored Stage 4 cache.  Build the
+    # exact deterministic (canonical_smiles, n_confs, seed) entries in memory
+    # using the same measure cache-key contract, so this module is self-contained.
+    Chem, _ = _chem()
+    cache: dict = {}
+    for smiles in _load_val_smiles():
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            continue
+        compute_boltzmann_3d_distances(
+            mol, n_confs=N_CONFS, seed=SEED, conformer_cache=cache
+        )
+    assert isinstance(cache, dict) and cache
+    return cache
 
 
 def test_promoted_winner_and_alias_relationship():

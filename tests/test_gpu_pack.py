@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,36 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _usable_bash() -> str:
+    """Return a working bash executable, or skip when none is available."""
+    candidates: list[str] = []
+    if sys.platform == "win32":
+        git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        if git_bash.exists():
+            candidates.append(str(git_bash))
+        which = shutil.which("bash")
+        if which:
+            candidates.append(which)
+    else:
+        candidates.append(shutil.which("bash") or "bash")
+
+    for candidate in candidates:
+        try:
+            probe = subprocess.run(
+                [candidate, "-c", "exit 0"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0:
+            return candidate
+    pytest.skip("no usable bash executable (install Git Bash or bash)")
+
+
 SRC_DIR = REPO_ROOT / "src"
 EXPERIMENTS_DIR = REPO_ROOT / "experiments"
 for _path in (SRC_DIR, EXPERIMENTS_DIR):
@@ -271,7 +302,11 @@ def test_preflight_dataset_integrity_and_leak_check(tmp_path: Path) -> None:
 
 def test_bash_script_syntax() -> None:
     script = REPO_ROOT / "scripts" / "run_stage1_2_gpu.sh"
-    result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+    result = subprocess.run(
+        [_usable_bash(), "-n", script.as_posix()],
+        capture_output=True,
+        text=True,
+    )
     assert result.returncode == 0, result.stderr
 
 

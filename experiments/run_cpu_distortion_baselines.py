@@ -83,10 +83,28 @@ def _add_src_to_path() -> None:
         sys.path.insert(0, str(SRC_DIR))
 
 
-def _assert_not_test_filename(path: Path) -> None:
-    tokens = [t for t in re.split(r"[^a-z0-9]+", Path(path).name.lower()) if t]
-    if "test" in tokens or "tests" in tokens:
+_TEST_DIR_NAMES = frozenset({"test", "tests", "testing", "test_data", "testdata", "locked_test"})
+
+
+def _assert_not_test_path(path: Path | str) -> None:
+    lowered = str(Path(path).resolve()).lower().replace("\\", "/")
+    parts = [part for part in lowered.split("/") if part]
+    blocked = bool(parts) and (
+        any(part in _TEST_DIR_NAMES for part in parts[:-1])
+        or "locked_test" in parts[-1]
+        or any(
+            token in _TEST_DIR_NAMES
+            for token in re.split(r"[^a-z0-9]+", parts[-1])
+            if token
+        )
+    )
+    if blocked:
         raise RuntimeError(f"FORBIDDEN: refusing to read held-out test split {path}")
+
+
+def _assert_not_test_filename(path: Path) -> None:
+    """Backward-compatible alias for :func:`_assert_not_test_path`."""
+    _assert_not_test_path(path)
 
 
 def load_val_smiles(path: Path) -> list[str]:

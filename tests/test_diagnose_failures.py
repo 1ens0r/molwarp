@@ -574,7 +574,9 @@ def test_diagnose_end_to_end(tmp_path: Path) -> None:
     assert not stage3.duplicated(subset=long_key).any()
 
     # Worst failure audit: JSON + Markdown with token/ring/3D detail.
-    payload = json.loads((out_dir / "worst_failure_cases.json").read_text())
+    payload = json.loads(
+        (out_dir / "worst_failure_cases.json").read_text(encoding="utf-8")
+    )
     assert 1 <= payload["n_cases"] <= 4
     assert payload["score_column"] in {"abs_error", "excess_transformer_error"}
     for case in payload["cases"]:
@@ -582,7 +584,7 @@ def test_diagnose_end_to_end(tmp_path: Path) -> None:
             "mol_id", "canonical_smiles", "atom_to_token",
             "ring_closure_jumps", "contacts_3d",
         }.issubset(case)
-    markdown = (out_dir / "worst_failure_cases.md").read_text()
+    markdown = (out_dir / "worst_failure_cases.md").read_text(encoding="utf-8")
     assert "# Stage 2 worst failure cases" in markdown
     assert "atom→token mappings" in markdown
 
@@ -640,4 +642,6 @@ def test_diagnose_empty_results_is_graceful(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     outputs = diagnose_failures.run_diagnostics(results_dir, out_dir)
     assert outputs["stage2_summary"].exists()
-    assert "No `preds_*.parquet`" in (out_dir / "stage2_summary.md").read_text()
+    assert "No `preds_*.parquet`" in (
+        out_dir / "stage2_summary.md"
+    ).read_text(encoding="utf-8")

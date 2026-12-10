@@ -198,6 +198,18 @@ def test_control_tokens_occupy_indices_but_are_not_reconstructed():
     assert padded["atom_norm_edge_span"] == pytest.approx(plain["atom_norm_edge_span"])
 
 
+def test_smiles_fallback_marker_is_a_special_token():
+    mol = _mol("CC")
+    tokens = ["<smiles>", "C", "C"]
+
+    alignment = align_atoms_to_tokens(mol, tokens)
+    assert alignment["token_index"] == [1, 2]
+    assert alignment["num_tokens"] == 3
+    metrics = compute_distortion(mol, tokens, n_confs=1)
+    assert metrics["num_tokens"] == 3.0
+    assert metrics["num_heavy_atoms"] == 2.0
+
+
 def test_ring_closure_stretch_and_cutwidth_cyclohexane():
     smiles = "C1CCCCC1"
     mol = _mol(smiles)

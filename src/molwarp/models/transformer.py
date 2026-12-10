@@ -259,6 +259,10 @@ def attention_distance_correlation(
     attn = attention.detach().float()
     if attn.dim() == 3:
         attn = attn.unsqueeze(0)
+    if attn.dim() != 4:
+        raise ValueError(
+            "attention must be [B, H, S, S] or [H, S, S] after batching"
+        )
     dist = distances.detach().float()
     if dist.dim() == 2:
         dist = dist.unsqueeze(0).expand(attn.shape[0], -1, -1)
@@ -266,8 +270,43 @@ def attention_distance_correlation(
 
     if mask is not None:
         valid = mask.detach().to(torch.bool)
+        if valid.dim() == 1:
+            valid = valid.unsqueeze(0)
         if valid.dim() == 2:
-            valid = valid.unsqueeze(1).expand(-1, attn.shape[1], -1, -1)
+            if tuple(valid.shape) == (attn.shape[-2], attn.shape[-1]):
+                # Pairwise [S, S] mask.
+                valid = valid.unsqueeze(0).unsqueeze(0)
+            elif valid.shape[-1] == attn.shape[-1] and valid.shape[0] in (
+                1,
+                attn.shape[0],
+            ):
+                # Key/valid-token mask [B, S] (or [S]); form its outer product.
+                valid = valid.unsqueeze(1).unsqueeze(-1) & valid.unsqueeze(1).unsqueeze(2)
+            else:
+                raise ValueError(
+                    "2-D mask must be [S, S] or [B, S] compatible with attention"
+                )
+        elif valid.dim() == 3:
+            if tuple(valid.shape[-2:]) != (attn.shape[-2], attn.shape[-1]):
+                raise ValueError(
+                    "3-D mask must be [B, S, S] compatible with attention"
+                )
+            valid = valid.unsqueeze(1)
+        elif valid.dim() == 4:
+            if tuple(valid.shape[-2:]) != (attn.shape[-2], attn.shape[-1]):
+                raise ValueError(
+                    "4-D mask must be [B, H, S, S] compatible with attention"
+                )
+        else:
+            raise ValueError("mask must be 1-D, 2-D, 3-D, or 4-D")
+        try:
+            valid = valid.expand(
+                attn.shape[0], attn.shape[1], attn.shape[-2], attn.shape[-1]
+            )
+        except RuntimeError as exc:
+            raise ValueError(
+                "mask cannot broadcast to the attention batch/head shape"
+            ) from exc
         valid = valid & valid.transpose(-1, -2)
     else:
         valid = torch.ones_like(attn, dtype=torch.bool)
@@ -380,6 +419,11 @@ class MolWarpTransformer(nn.Module):
         self._probe_callbacks: list[Callable[[int, torch.Tensor, torch.Tensor], None]] = []
 
         self.apply(self._init_weights)
+        if tie_embeddings and self.embedding.padding_idx is not None:
+            # ``apply`` visits the tied ``lm_head`` after the embedding and
+            # would otherwise re-randomize the padding row.
+            with torch.no_grad():
+                self.embedding.weight[self.embedding.padding_idx].zero_()
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
