@@ -46,42 +46,48 @@ _BETA = 4.0
 _COMMON_ATOMS: Tuple[str, ...] = (
     "C", "N", "O", "S", "c", "n", "o", "s",
 )
-_SUFFIX_GLYPHS: Tuple[str, ...] = (
-    "(", ")", "=", "-", "#", ":", "/", "\\", "1", "2", "3", "4", "5", "6",
-)
-_MULTI_SUFFIX_GLYPHS: Tuple[str, ...] = ("(=", "1)", ")/", ")(")
-_MULTI_SUFFIX_ATOMS: Tuple[str, ...] = ("C", "N", "O", "S", "c", "n", "o", "s")
-_RING_PAIR_ATOMS: Tuple[str, ...] = ("C", "N", "O", "c", "n", "o")
-_RING_PAIR_DIGITS: Tuple[str, ...] = ("1", "2")
-# Higher ring-closure digits (a few common cases) -> two-atom tokens.
-_EXTRA_RING_PAIRS: Tuple[str, ...] = ("C3C", "C3c", "c3C", "c3c")
-# Branch-close + following-atom two-atom tokens (a)b) collapse the closing
-# parenthesis gap in the SMILES linearization.
-_CLOSE_PAIR_LEFT: Tuple[str, ...] = ("C", "c", "O", "o", "N", "n")
-_CLOSE_PAIR_RIGHT: Tuple[str, ...] = ("C", "c")
-# Atom+ring-digit+branch-paren tokens (1 atom + syntax) collapse ring/branch
-# gaps around substituted ring atoms.
-_RING_PAREN_SUFFIXES: Tuple[str, ...] = ("(", ")")
-# Stereo bracket atoms glued to their trailing ring/branch syntax (1 atom).
-_BRACKET_SUFFIX_ATOMS: Tuple[str, ...] = ("[C@H]", "[C@@H]", "[C@]", "[C@@]")
-_BRACKET_SUFFIXES: Tuple[str, ...] = ("(", "1", "2", ")")
-_PAIR_TOKENS: Tuple[str, ...] = (
-    "CC", "CN", "CO", "NC", "OC", "CS", "SC",
-    "cc", "cn", "co", "cs", "nc", "oc",
-    "C=C", "C=O", "C#N", "CCl", "CBr",
-)
-# Universal whole-bracket-atom tokens (stereo, aromatic nitrogen, charges,
+# Whole-bracket-atom tokens (stereo, aromatic nitrogen, common charges and
 # isotopes).  Each spans exactly one heavy atom and collapses the otherwise
 # multi-glyph bracket spelling into a single token.
 _BRACKET_TOKENS: Tuple[str, ...] = (
-    "[C@H]", "[C@@H]", "[C@]", "[C@@]", "[N@]", "[N@@]", "[S@]", "[S@@]",
-    "[P@]", "[P@@]", "[nH]", "[nH+]", "[n+]", "[n-]", "[o+]", "[s+]",
-    "[NH]", "[NH2]", "[NH3]", "[N+]", "[NH+]", "[NH2+]", "[NH3+]", "[N-]",
-    "[O-]", "[O+]", "[S+]", "[S-]", "[P+]", "[B-]", "[Cl-]", "[F-]", "[Br-]",
-    "[I-]", "[Na+]", "[K+]", "[Li+]", "[Mg+2]", "[Ca+2]", "[Zn+2]", "[NH4+]",
-    "[OH-]", "[SH-]", "[CH3]", "[CH2]", "[CH]", "[C]", "[Si]", "[Se]", "[se]",
-    "[as]", "[te]", "[2H]", "[3H]", "[13C]",
+    "[13C]", "[2H]", "[3H]", "[C@@H]", "[C@@H](", "[C@@H])", "[C@@H]1",
+    "[C@@H]2", "[C@@]", "[C@@](", "[C@@])", "[C@@]1", "[C@@]2", "[C@H]",
+    "[C@H](", "[C@H])", "[C@H]1", "[C@H]2", "[C@]", "[C@](", "[C@])",
+    "[C@]1", "[C@]2", "[CH2]", "[CH3]", "[CH]", "[C]", "[N+]", "[N@@]",
+    "[N@]", "[NH+]", "[NH2]", "[NH4+]", "[NH]", "[O+]", "[O-]", "[P@@]",
+    "[P@]", "[S@@]", "[S@]", "[Si]", "[n+]", "[n-]", "[nH+]", "[nH]", "[o+]",
+    "[s+]",
 )
+# One-atom structural tokens (common atom + most frequent trailing syntax).
+_ATOM1_ATOMS: Tuple[str, ...] = ("C", "N", "O", "c", "n", "o")
+_ATOM1_SUFFIXES: Tuple[str, ...] = ("(", ")", "=", "1", "2")
+# Two-heavy-atom OpenSMILES fragments mined from the frozen *train* split
+# (Track B train molecules, whose Bemis-Murcko scaffolds are disjoint from the
+# validation split) by maximal merging of adjacent atom chunks while the
+# result spans at most two heavy atoms.  Frozen here as a static tuple, so the
+# closed vocabulary never grows at inference time.
+_PAIR_FRAGMENT_STR = r"""\
+CC cc C1C c1c OC C(=O) CO cc( c2c CC1 CC( cc1 cc2 O=C1 O)O O=C(
+O)C CC(= C(C CN( CC2 Cc1 c2c( NC C)C C1C2 C2C c(=O) cc2) cn OC1 CN1
+nc c(O) cc1) c3c C(C) c[nH] O)O) N(C) C2)C1 CC2( CN O)c1 O)c c(c Nc1 CO)
+O=c1 cc3 CC2) C(O)= N)C(= NC( Cl)c C[C@@H]( C12C CC12 C(O) nc2 c(c1) Oc1 CC3 C2(C
+N(C c2)c n(C) c(C) C1O CO1 N[C@H]( NC(= c2n c1c( Cn1 O1C C(C)= O)c2 cc(- C)(C)
+C)c C/C= C3C c1)c1 cc3) c(F) c(-c2 C)C) C)c2 c1n c12c C=C CC1) C)=O) C)C(= c(O
+OC(= C(O Cc2 c2c1 O)[C@@H]( C[N+]( C/C C2)C N2C CC/ C)[C@H]( O)N C)c1 O)[C@H]( CC) c2)C
+cc21 c(Cl) cn1 c(C c3c( c(N C2(C) C12C3 N1C C(C( C(c1 c(C( Oc2 N)O O[C@H]1 CC1(
+C(C)( O)=O) O)(=O) nc( cc12 OC) O)C( nc1 C[C@H]( O)[nH] c2[nH] N)c2 N[C@@H]( n1c O)/C= O[C@H](
+n[nH] C(C2) C3)C2 C1C3) NC1 F)c CC3) cc4 c1)C Clc1 CN) C(N)= N=C( C(F)( F)F) O)=O
+c1=O O)O1 C1c1 C\C C1=C C1)C C1N2 oc2 C(c2 C)=C C=C( C)N OC( c(C(= C)c( C=C\
+O)N2 C)=C( C)O c1[nH] O)[O-] n(C cn( C(O)( C2C3 c4c C4C5 C1)C2 C3)C1) C[C@@H]1 O)C1 c1c(=
+c2)c1 O)c2) c1O C)N) C)[C@@H]1 C[C@H]1 c2)c(- Nc2 C1=O) C(N C2O C)C1 C4)c O)c3 C)c3 n2)c
+N)N C(C1= C(=N) c2C N)N) c2)C1 c1[N+](= CS N)C( N)=O) N3C c2n( O)n( C)c(= c1c2 c(N)
+nc12 C/C(= C\C(= C1C( C=C1 S(=O)(= cc(= c2o O[C@@H]1 cc23) co cs C#C c4C3 C)(O) C3(C)
+C(/C)= C(C14) C2C35 C(C3) C1C2( OC2 CO2 C2C1 C[C@H]2 C1N CC4= C4=C C4(C) C=C2 O)o C)=O)(
+C(=C C=C(/ C)C)/ C)O)
+"""
+_PAIR_FRAGMENTS: Tuple[str, ...] = tuple(_PAIR_FRAGMENT_STR.split())
+# Selected prefix size (tuned per iteration; full list is 260 fragments).
+_N_PAIR_FRAGMENTS = 120
 
 
 def _atom_count(token: str) -> int:
@@ -95,32 +101,12 @@ def _build_static_vocab() -> Tuple[str, ...]:
     # when ``_finalize_tokens`` ensures an UNK id exists.
     tokens = set(BASE_GLYPHS)
     tokens.add("[UNK]")
-    extras = set()
-    for atom in _COMMON_ATOMS:
-        for suffix in _SUFFIX_GLYPHS:
-            extras.add(atom + suffix)
-    for atom in _MULTI_SUFFIX_ATOMS:
-        for suffix in _MULTI_SUFFIX_GLYPHS:
-            extras.add(atom + suffix)
-    for atom in _COMMON_ATOMS:
-        for digit in _RING_PAIR_DIGITS:
-            for suffix in _RING_PAREN_SUFFIXES:
-                extras.add(atom + digit + suffix)
-    for bracket in _BRACKET_SUFFIX_ATOMS:
-        for suffix in _BRACKET_SUFFIXES:
-            extras.add(bracket + suffix)
-    extras.update(_EXTRA_RING_PAIRS)
-    for left in _CLOSE_PAIR_LEFT:
-        for right in _CLOSE_PAIR_RIGHT:
-            extras.add(left + ")" + right)
-    for left in _RING_PAIR_ATOMS:
-        for digit in _RING_PAIR_DIGITS:
-            for right in _RING_PAIR_ATOMS:
-                extras.add(left + digit + right)
-    extras.update(_PAIR_TOKENS)
-    extras.update(_BRACKET_TOKENS)
-    tokens.update(t for t in extras if _atom_count(t) <= 2)
-    return tuple(sorted(tokens))
+    for atom in _ATOM1_ATOMS:
+        for suffix in _ATOM1_SUFFIXES:
+            tokens.add(atom + suffix)
+    tokens.update(_BRACKET_TOKENS)
+    tokens.update(_PAIR_FRAGMENTS[:_N_PAIR_FRAGMENTS])
+    return tuple(sorted(t for t in tokens if _atom_count(t) <= 2))
 
 
 STATIC_VOCAB: Tuple[str, ...] = _build_static_vocab()
