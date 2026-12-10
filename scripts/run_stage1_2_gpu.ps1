@@ -3,7 +3,8 @@
 # Modes (choose exactly one via --mode):
 #   smoke           - fast end-to-end validation of the whole pipeline
 #   causal_priority - highest-signal Stage 2 arms first (default)
-#   full_baselines  - all 12 baseline tokenizers + ZINC stress + bundle
+#   full_baselines  - all 13 baseline tokenizers + ZINC stress + bundle
+#   stage5          - MolWarpTokenizer vs SOTA head-to-head sweep + bundle
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\run_stage1_2_gpu.ps1 --mode smoke
@@ -28,7 +29,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     $a = [string]$args[$i]
     if ($a -like "--mode=*") { $Mode = $a.Substring(7); $modeSeen = $true }
     elseif ($a -eq "--mode") { if ($i + 1 -lt $args.Count) { $Mode = [string]$args[$i + 1]; $modeSeen = $true; $i++ } }
-    elseif (@("smoke", "causal_priority", "full_baselines") -contains $a -and -not $modeSeen) { $Mode = $a; $modeSeen = $true }
+    elseif (@("smoke", "causal_priority", "full_baselines", "stage5") -contains $a -and -not $modeSeen) { $Mode = $a; $modeSeen = $true }
 }
 if ([string]::IsNullOrWhiteSpace($Mode)) { $Mode = "causal_priority" }
 
@@ -92,8 +93,8 @@ if ($Mode -eq "smoke") {
     if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "45" }
     if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "200" }
 } else {
-    if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "5e12" }
-    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "180" }
+    if ([string]::IsNullOrWhiteSpace($IsoFlops)) { $IsoFlops = "5e13" }
+    if ([string]::IsNullOrWhiteSpace($BudgetSec)) { $BudgetSec = "360" }
     if ([string]::IsNullOrWhiteSpace($NBootstrap)) { $NBootstrap = "1000" }
 }
 $LogDir = Join-Path $OutDir "logs"
@@ -295,7 +296,7 @@ function Invoke-CausalPriority {
 function Invoke-FullBaselines {
     Invoke-PrepareDatasets
     Invoke-Preflight
-    $tokenizers = @("canonical", "rcm", "spectral", "bfs", "randomized", "adversarial",
+    $tokenizers = @("molwarp", "canonical", "rcm", "spectral", "bfs", "randomized", "adversarial",
                     "smirk_gpe", "spe", "ape", "atom_in_smiles", "selfies", "safe")
     $targets = "gap,mu,r2,u0"
     foreach ($tok in $tokenizers) {
@@ -305,15 +306,53 @@ function Invoke-FullBaselines {
             "--task", "qm9_intensive", "--tokenizer", $tok, "--pos-encoding", "rope", "--arch", "causal",
             "--targets", $targets)
     }
-    foreach ($tok in @("canonical", "rcm", "adversarial")) {
+    foreach ($tok in @("molwarp", "canonical", "rcm", "adversarial")) {
         Invoke-Arm "zinc250k__causal_lm__${tok}__rope__causal__${Preset}__s${Seed}" "zinc250k" @(
             "--task", "causal_lm", "--tokenizer", $tok, "--pos-encoding", "rope", "--arch", "causal")
         Invoke-Arm "macrocycles__causal_lm__${tok}__rope__causal__${Preset}__s${Seed}" "macrocycles" @(
             "--task", "causal_lm", "--tokenizer", $tok, "--pos-encoding", "rope", "--arch", "causal")
     }
-    Invoke-Arm "zinc250k__classical_xgb__s${Seed}" "zinc250k" @(
-        "--task", "classical_xgb", "--tokenizer", "canonical_smiles", "--pos-encoding", "rope",
-        "--arch", "causal", "--targets", $targets)
+    # ZINC250k has no real regression targets under --require-real-data, so the
+    # classical XGBoost floor runs on the C7H10O2 regression split instead.
+    Invoke-ArmForce "qm9_c7h10o2__classical_xgb__s${Seed}" "qm9_c7h10o2" $Seed
+    Invoke-Postprocess
+    Invoke-Bundle
+}
+
+function Invoke-Stage5 {
+    Invoke-PrepareDatasets
+    Invoke-Preflight
+    $targets = "gap,mu,r2,u0"
+    $sota = @("molwarp", "canonical", "rcm", "smirk_gpe", "atom_in_smiles", "selfies", "spe", "safe")
+    # Head-to-head: MolWarpTokenizer vs SOTA on QM9 regression, RoPE causal + MLM.
+    foreach ($dataset in @("qm9_c7h10o2", "qm9_scaffold")) {
+        foreach ($tok in $sota) {
+            foreach ($arch in @("causal", "mlm")) {
+                $runName = "${dataset}__qm9_intensive__${tok}__rope__${arch}__${Preset}__s${Seed}"
+                Invoke-Arm $runName $dataset @(
+                    "--task", "qm9_intensive", "--tokenizer", $tok, "--pos-encoding", "rope",
+                    "--arch", $arch, "--targets", $targets)
+            }
+        }
+        # NoPE control arms for the strongest traversals.
+        foreach ($tok in @("molwarp", "canonical", "rcm", "adversarial")) {
+            foreach ($arch in @("causal", "mlm")) {
+                $runName = "${dataset}__qm9_intensive__${tok}__nope__${arch}__${Preset}__s${Seed}"
+                Invoke-Arm $runName $dataset @(
+                    "--task", "qm9_intensive", "--tokenizer", $tok, "--pos-encoding", "nope",
+                    "--arch", $arch, "--targets", $targets)
+            }
+        }
+    }
+    # ZINC250k causal-LM language-modelling across the same 8 tokenizers.
+    foreach ($tok in $sota) {
+        Invoke-Arm "zinc250k__causal_lm__${tok}__rope__causal__${Preset}__s${Seed}" "zinc250k" @(
+            "--task", "causal_lm", "--tokenizer", $tok, "--pos-encoding", "rope", "--arch", "causal")
+    }
+    # 3-seed classical XGBoost floor on the C7H10O2 regression split.
+    foreach ($xseed in @("0", "1", "2")) {
+        Invoke-ArmForce "qm9_c7h10o2__classical_xgb__s${xseed}" "qm9_c7h10o2" $xseed
+    }
     Invoke-Postprocess
     Invoke-Bundle
 }
@@ -322,7 +361,8 @@ switch ($Mode) {
     "smoke" { Invoke-Smoke }
     "causal_priority" { Invoke-CausalPriority }
     "full_baselines" { Invoke-FullBaselines }
-    default { Write-Host "Unknown --mode '$Mode' (choose smoke|causal_priority|full_baselines)"; exit 2 }
+    "stage5" { Invoke-Stage5 }
+    default { Write-Host "Unknown --mode '$Mode' (choose smoke|causal_priority|full_baselines|stage5)"; exit 2 }
 }
 
 Write-Host "=== stage1_2 complete: mode=$Mode failures=$($script:Failures) ==="

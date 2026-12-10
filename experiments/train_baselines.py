@@ -373,11 +373,13 @@ class TokenCodec:
         self.token_to_id: dict[str, int] = {}
         self.id_to_token: dict[int, str] = {}
         self.specials = list(GlyphTokenizer.SPECIALS)
+        self._token_cache: dict[str, list[str]] = {}
         self._reset_vocab()
 
     def _reset_vocab(self) -> None:
         self.token_to_id = {}
         self.id_to_token = {}
+        self._token_cache = {}
         for tok in self.specials:
             idx = len(self.token_to_id)
             self.token_to_id[tok] = idx
@@ -408,6 +410,11 @@ class TokenCodec:
         return len(self.token_to_id)
 
     def tokens(self, smiles: str) -> list[str]:
+        # Cache per-SMILES tokenization so build_vocab + encode_ids over the
+        # same training corpus only pays the RDKit/graph traversal once.
+        cached = self._token_cache.get(smiles)
+        if cached is not None:
+            return list(cached)
         toks = None
         for meth in ("tokenize", "encode"):
             fn = getattr(self.backend, meth, None)
@@ -421,14 +428,17 @@ class TokenCodec:
         if toks is None:
             toks = SMILES_GLYPH_RE.findall(smiles)
         if not toks:
-            return []
-        if isinstance(toks[0], int):
-            # Backend returned ids; decode back to token strings when possible.
-            try:
-                toks = self.backend.convert_ids_to_tokens(toks)
-            except Exception:
-                toks = [str(t) for t in toks]
-        return [str(t) for t in toks if str(t) not in ("<bos>", "<eos>", "<pad>")]
+            result: list[str] = []
+        else:
+            if isinstance(toks[0], int):
+                # Backend returned ids; decode back to token strings when possible.
+                try:
+                    toks = self.backend.convert_ids_to_tokens(toks)
+                except Exception:
+                    toks = [str(t) for t in toks]
+            result = [str(t) for t in toks if str(t) not in ("<bos>", "<eos>", "<pad>")]
+        self._token_cache[smiles] = result
+        return list(result)
 
     def build_vocab(self, smiles_list: Iterable[str]) -> None:
         self._reset_vocab()
@@ -982,6 +992,69 @@ def _batch_flops(accountant: FLOPsAccountant, batch_size: int, seq_len: int, att
     return probe.total_flops
 
 
+def _lr_multiplier(
+    step: int,
+    total_steps: int,
+    schedule: str = "cosine",
+    warmup_frac: float = 0.05,
+) -> float:
+    """Return the LR scale for ``step`` (linear warmup then cosine to 0.1x).
+
+    ``constant`` always returns ``1.0``.  Otherwise the multiplier ramps
+    linearly from ``0.1`` to ``1.0`` across the warmup window and then follows a
+    cosine decay from ``1.0`` down to ``0.1`` over the remaining steps.
+    """
+    if str(schedule) == "constant":
+        return 1.0
+    total_steps = max(int(total_steps), 1)
+    step = max(int(step), 0)
+    warmup_steps = int(round(total_steps * max(float(warmup_frac), 0.0)))
+    warmup_steps = min(max(warmup_steps, 1), total_steps)
+    if step < warmup_steps:
+        return 0.1 + 0.9 * (step / warmup_steps)
+    remaining = max(total_steps - warmup_steps, 1)
+    progress = min(max((step - warmup_steps) / remaining, 0.0), 1.0)
+    return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+
+def _estimate_total_steps(args, accountant, examples, codec: "TokenCodec", task: str) -> int:
+    """Estimate the LR-schedule horizon for this run.
+
+    Precedence: explicit ``--max-steps``; else ``--iso-flops`` divided by the
+    FLOPs of one representative padded batch; else a conservative 1000.
+    """
+    if getattr(args, "max_steps", None) is not None:
+        return max(int(args.max_steps), 1)
+    iso_flops = getattr(args, "iso_flops", None)
+    if iso_flops and iso_flops > 0 and examples:
+        batch_size = max(1, min(int(getattr(args, "batch_size", 1) or 1), len(examples)))
+        sample = [e[0] for e in examples[:batch_size]]
+        input_ids, attention = _pad_batch(sample, codec.pad_id)
+        seq_len = int(input_ids.shape[1])
+        mask = attention
+        if task == "causal_lm":
+            seq_len = max(seq_len - 1, 1)
+            mask = attention[:, :-1]
+        step_flops = _batch_flops(accountant, batch_size, seq_len, mask)
+        if step_flops > 0:
+            return max(1, int(iso_flops / step_flops))
+    return 1000
+
+
+def _apply_lr(args, optimizer, step: int, total_steps: int) -> float:
+    """Set the optimizer LR for ``step`` and return the applied multiplier."""
+    multiplier = _lr_multiplier(
+        step,
+        total_steps,
+        getattr(args, "lr_schedule", "cosine"),
+        getattr(args, "warmup_frac", 0.05),
+    )
+    base_lr = float(getattr(args, "lr", 3e-4))
+    for group in optimizer.param_groups:
+        group["lr"] = base_lr * multiplier
+    return multiplier
+
+
 def train_language_model(
     args,
     codec: TokenCodec,
@@ -1019,6 +1092,7 @@ def train_language_model(
     accountant = FLOPsAccountant.from_model(model, model.n_layers, model.d_model)
     reset_peak_vram(device)
     max_steps = args.max_steps if args.max_steps is not None else (4 if args.smoke_test else 10**9)
+    total_steps = _estimate_total_steps(args, accountant, train_examples, codec, task)
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
@@ -1054,6 +1128,8 @@ def train_language_model(
             # Causal LM predicts token t+1 from positions 0..t, so attention and
             # FLOP accounting must use the S-1 input slice, not the full mask.
             step_attention = attention[:, :-1] if task == "causal_lm" else attention
+
+            _apply_lr(args, optimizer, step, total_steps)
 
             # Hard iso-FLOPs cap: refuse to start a step whose exact FLOPs would
             # exceed the budget, so every arm stops at genuinely matched compute.
@@ -1144,6 +1220,7 @@ def train_language_model(
     metrics["stop_reason"] = stop_reason
     metrics["amp_dtype"] = amp_dtype
     metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["lr_schedule"] = str(getattr(args, "lr_schedule", "cosine"))
     metrics["truncated_count"] = int(truncated_count)
     metrics["truncated_frac"] = float(truncated_frac)
     if getattr(args, "save_predictions", False):
@@ -1196,6 +1273,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     accountant = FLOPsAccountant.from_model(model, model.n_layers, model.d_model)
     reset_peak_vram(device)
     max_steps = args.max_steps if args.max_steps is not None else (4 if args.smoke_test else 10**9)
+    total_steps = _estimate_total_steps(args, accountant, train_examples, codec, task_name)
     deadline = time.time() + max(float(args.budget_sec), 1.0)
     step = 0
     epoch = 0
@@ -1211,6 +1289,8 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
             input_ids = input_ids.to(device)
             attention = attention.to(device)
             targets = y_train_t[batch_idx].to(device)
+
+            _apply_lr(args, optimizer, step, total_steps)
 
             # Hard iso-FLOPs cap, enforced before the step is paid for.
             if (
@@ -1318,6 +1398,7 @@ def train_qm9_regression(args, codec: TokenCodec, train_smiles, train_t, val_smi
     metrics["stop_reason"] = stop_reason
     metrics["amp_dtype"] = amp_dtype
     metrics["grad_accum_steps"] = int(grad_accum)
+    metrics["lr_schedule"] = str(getattr(args, "lr_schedule", "cosine"))
     metrics["truncated_count"] = int(truncated_count)
     metrics["truncated_frac"] = float(truncated_frac)
     if getattr(args, "save_predictions", False):
@@ -1427,6 +1508,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-seq-len", type=int, default=256)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr-schedule", choices=["cosine", "constant"], default="cosine",
+                   help="Learning-rate schedule: linear warmup + cosine decay, or constant.")
+    p.add_argument("--warmup-frac", type=float, default=0.05,
+                   help="Fraction of total steps spent in linear warmup (0.1x -> 1.0x LR).")
     p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--val-frac", type=float, default=0.1)
     p.add_argument("--seed", type=int, default=0)
@@ -1574,7 +1659,33 @@ CONFIG_HASH_FIELDS = (
     "iso_flops",
     "seed",
     "max_seq_len",
+    "lr_schedule",
+    "data_fingerprint",
 )
+
+
+def _data_fingerprint(
+    data_path: str | Path | None, val_path: str | Path | None
+) -> str | None:
+    """Deterministic SHA-256 over the on-disk bytes of the train/val splits.
+
+    Returns ``None`` when neither file exists so config hashes for synthetic /
+    in-memory runs stay stable.  Any change to the underlying data (a rebuild)
+    changes the digest and therefore invalidates stale ``DONE`` markers.
+    """
+    hasher = hashlib.sha256()
+    found = False
+    for raw_path in (data_path, val_path):
+        if raw_path is None:
+            continue
+        path = Path(raw_path)
+        if not path.exists() or not path.is_file():
+            continue
+        found = True
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                hasher.update(chunk)
+    return hasher.hexdigest() if found else None
 
 
 def compute_config_hash(args, dataset_name: str) -> str:
@@ -1595,6 +1706,10 @@ def compute_config_hash(args, dataset_name: str) -> str:
         "iso_flops": getattr(args, "iso_flops", None),
         "seed": int(getattr(args, "seed", 0)),
         "max_seq_len": int(getattr(args, "max_seq_len", 0)),
+        "lr_schedule": str(getattr(args, "lr_schedule", "cosine")),
+        "data_fingerprint": _data_fingerprint(
+            getattr(args, "data_path", None), getattr(args, "val_path", None)
+        ),
     }
     encoded = json.dumps(
         payload, sort_keys=True, separators=(",", ":"), default=_json_default
