@@ -179,38 +179,107 @@ Core directories include a local `README.md` describing their files, contracts, 
 ```text
 molwarp/
 ├── GEMINI.md                     # Orchestrator (PI) rules & review gates
-├── AGENTS.md                     # DeepSeek worker & autoresearch contract
+├── AGENTS.md                     # Worker & scientific invariant contract
+├── HANDOFF.md                    # Concise status & Colab execution runbook
 ├── pyproject.toml / uv.lock      # Reproducible Python 3.11+ environment (uv)
-├── formal/                       # Lean 4 formal proof (MolWarpMetric.lean + lean-toolchain, verified on v4.36.0)
-├── docs/                         # MATH_SPEC.md, OVERNIGHT_RESEARCH_LOG.md, STAGE3_4_OVERNIGHT_REPORT.md, commit_history_review.md
-├── src/molwarp/                  # Core package: measure, tokenizer (MolWarpTokenizer), opensmiles, baselines, flops, models/
-├── experiments/                  # Splits, CPU/GPU baseline runners, diagnose_failures, plot_results
-│   ├── results/                  # Structured JSON/CSV/parquet metrics (incl. stage4_tokenizer_benchmark.csv)
-│   └── figures/                  # Rendered NeurIPS figures fig1–fig8
-├── autoresearch/                 # Stage 3 + Track A/B programs, evaluators, audit_branch.py, frozen splits/
-└── tests/                        # Unit & torture tests (tests/invariants/ planned, not yet committed)
+├── notebooks/
+│   └── molwarp_oneshot.ipynb     # Single-entrypoint Google Colab launcher (Drive checkpoint/resume)
+├── scripts/
+│   ├── colab_oneshot.py          # Self-contained priority-ordered one-shot runner (Gate 3 smoke + full + fallback_t4 + locked_test)
+│   └── generate_paper_tables.py  # Deterministic Markdown tables & figures from raw JSON/CSV logs
+├── formal/                       # Lean 4 proofs (MolWarpMetric.lean, V2CausalMemory.lean, lean-toolchain v4.36.0)
+├── docs/                         # SOTA_AND_NOVELTY.md, THEORY.md, PROTOCOL.md, PRERUN_PLAN.md, PRE_RUN_AUDIT.md
+├── src/molwarp/                  # Core package: measure_v3, tokenizer_v3, baselines_v3, eval_generation, flops, models/ (plus frozen v1)
+├── experiments/
+│   ├── manifest.json             # Frozen 410-run Tier 1 Colab execution manifest (+ 135-run T4 fallback)
+│   ├── build_colab_manifest.py   # Deterministic manifest generator from selection freeze & power analysis
+│   ├── prepare_moleculenet.py    # Zero-leakage 80/10/10 Bemis-Murcko MoleculeNet splitter
+│   ├── results/                  # Raw Stage 1 (stage1_v3_clean/), Stage 2 (stage2_v3/), paper_tables_v3/
+│   └── figures_v3/               # Deterministic Stage 1 & Stage 2 figures
+└── tests/                        # 676 unit & axiom tests (tests/invariants/ frozen)
 ```
 
-## Quickstart (Clone & Run GPU Baselines)
+---
+
+## Google Colab Setup & One-Shot Training Guide
+
+The entire pre-registered GPU benchmark (`410` Tier 1 runs across ZINC250k + 10k MOSES/FCD, Macrocycles OOD, QM9 scaffold + `C7H10O2`, 6 MoleculeNet scaffold splits, `30M` scaling check, and RoPE/ALiBi/NoPE probes) is packaged into a **single idempotent Colab notebook** with automatic Google Drive checkpointing.
+
+### Option A — Launch Directly in Google Colab (Recommended)
+
+1. **Open the notebook in Colab:**
+   - Direct link (branch `research/rigorous-v3`):
+     `https://colab.research.google.com/github/1ens0r/molwarp/blob/research/rigorous-v3/notebooks/molwarp_oneshot.ipynb`
+   - Or in Google Colab: **File -> Open notebook -> GitHub** -> paste `1ens0r/molwarp` -> select branch **`research/rigorous-v3`** -> open `notebooks/molwarp_oneshot.ipynb`.
+2. **Select your GPU runtime:**
+   - Go to **Runtime -> Change runtime type -> Hardware accelerator -> GPU**.
+   - **Recommended:** **A100 40 GB** (`RUN_MODE = 'full'`, `BUDGET_HOURS = 12.0` — full `410`-run Tier 1 matrix takes `~8.7 h` in one session).
+   - **L4 24 GB:** `RUN_MODE = 'full'`, `BUDGET_HOURS = 20.0` (`~17.5 h`, spans 2 sessions with automatic Drive resume) OR `RUN_MODE = 'fallback_t4'` (`~4.5 h`).
+   - **T4 16 GB (Free / low quota):** `RUN_MODE = 'fallback_t4'`, `BUDGET_HOURS = 8.5` (`135` highest-priority runs in `~7.8 h`).
+3. **Run Cell 1 (Mount Drive & Configure):**
+   - Authorize Google Drive when prompted. All checkpoints, JSONL logs, generated SMILES, and `DONE.json` artifacts are written directly to `DRIVE_OUT_DIR` (`/content/drive/MyDrive/molwarp_oneshot_v3/<git_hash>_<manifest_sha>/`).
+4. **Run Cell 2 (Clone, Install & Verify Data):**
+   - Clones `1ens0r/molwarp` at `research/rigorous-v3`, installs `rdkit`, `selfies`, `pyarrow`, `scipy`, `scikit-learn`, `fcd_torch`, downloads/verifies all datasets (`download_datasets.py --verify-only` confirms `leakage=0`), and prepares the 6 zero-leakage MoleculeNet scaffold splits (`prepare_moleculenet.py --tier 1`).
+5. **Run Cell 3 — Mandatory Gate 3 Smoke Test (~5 minutes):**
+   - Runs 10 steps of **every** arm in `experiments/manifest.json` to measure real peak VRAM, tokens/s, and projected total GPU hours on your exact Colab GPU, writing `GATE3_SMOKE_SUMMARY.json` to Drive.
+   - **Hard budget guard:** Exits with code `2` if any arm fails or if projected wall-clock hours exceed `BUDGET_HOURS`. If it halts on budget, switch `RUN_MODE = 'fallback_t4'` in Cell 1 before proceeding.
+6. **Run Cell 4 — Execute the One-Shot Queue (Disconnect-Safe):**
+   - Runs arms in strict priority order (`ZINC250k` -> `Macrocycles` -> `Iso-Data` -> `QM9` -> `MoleculeNet` -> `30M` scaling -> `PE probes`).
+   - **If Colab disconnects or times out:** simply reconnect, re-run Cells 1–2 (to remount Drive and restore `/content/molwarp`), skip Cell 3, and re-run **Cell 4**. Completed `run_id`s are automatically skipped and any interrupted run resumes from `checkpoint_latest.pt` on Drive with exact optimizer, dataloader, RNG, and FLOPs state.
+7. **Run Cell 5 — Regenerate Table B Deterministically:**
+   - Runs `scripts/generate_paper_tables.py --colab-dir <DRIVE_OUT_DIR>` to produce `tableB_colab_reproduced.md` and `colab_oneshot_raw_results.csv` directly from raw `DONE.json` files.
+8. **Run Cell 6 — Single-Shot Locked Test (EXACTLY ONCE at the End):**
+   - Only after all validation runs finish and the final commit is tagged, uncomment Cell 6 (`--mode locked_test_final --confirm-frozen-tag`). It writes a write-once `LOCKED_TEST_COMPLETE.json` lockfile so `data/locked_test/` can never be evaluated twice.
+
+### Option B — Run Manually from a Colab Terminal or Any CUDA Box
 
 ```bash
-git clone https://github.com/1ens0r/molwarp.git
+git clone -b research/rigorous-v3 https://github.com/1ens0r/molwarp.git
+cd molwarp
+pip install -q rdkit selfies pandas pyarrow scipy scikit-learn fcd_torch
+
+# 1. Download & verify zero-leakage datasets
+python3 experiments/download_datasets.py
+python3 experiments/download_datasets.py --verify-only
+python3 experiments/prepare_moleculenet.py --tier 1
+
+# 2. Gate 3 mandatory 5-minute smoke test (halts with exit 2 if projected hours > budget)
+python3 scripts/colab_oneshot.py \
+  --manifest experiments/manifest.json \
+  --out-dir /content/drive/MyDrive/molwarp_oneshot_v3 \
+  --mode smoke --smoke-steps 10 --budget-hours 12.0
+
+# 3. Run full Tier 1 matrix (A100/L4) OR T4 fallback (~7.8h on T4 16GB)
+python3 scripts/colab_oneshot.py \
+  --manifest experiments/manifest.json \
+  --out-dir /content/drive/MyDrive/molwarp_oneshot_v3 \
+  --mode full --checkpoint-interval 250
+# (For T4 16GB, replace `--mode full` with `--mode fallback_t4`)
+
+# 4. Regenerate deterministic paper tables from raw Drive JSONs
+python3 scripts/generate_paper_tables.py --colab-dir /content/drive/MyDrive/molwarp_oneshot_v3
+```
+
+---
+
+## Local CPU Setup & Verification
+
+```bash
+git clone -b research/rigorous-v3 https://github.com/1ens0r/molwarp.git
 cd molwarp
 uv sync
 
-# Verify environment (450 tests)
-uv run pytest -q tests/
+# Run full unit & axiom test suite (676 tests)
+uv run --no-sync pytest -q tests/
 
-# Run full GPU Phase 1–2 baseline suite (writes metrics to experiments/results/ & plots to experiments/figures/)
-bash experiments/run_gpu_suite.sh
+# Verify dataset integrity & zero leakage
+uv run --no-sync python experiments/download_datasets.py --verify-only
 
-# Push results and plots back for autoresearch
-git add experiments/results/ experiments/figures/
-git commit -m "results: add GPU Phase 1-2 baseline metrics and figures"
-git push
+# Regenerate local Stage 1 & Stage 2 tables and figures
+uv run --no-sync python scripts/generate_paper_tables.py
 ```
 
-See [experiments/README_GPU_RUN.md](experiments/README_GPU_RUN.md) for dataset scaling options (QM9 intensive, GEOM-Drugs, iso-FLOPs budgets, and single-run CLI flags).
+See [docs/PROTOCOL.md](docs/PROTOCOL.md), [docs/PRERUN_PLAN.md](docs/PRERUN_PLAN.md), and [HANDOFF.md](HANDOFF.md) for the complete pre-registered statistical protocol, manifest table, and scientific assessment.
 
 ## License
 
