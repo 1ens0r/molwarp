@@ -70,6 +70,52 @@ QM9_INTENSIVE = ("mu", "alpha", "homo", "lumo", "gap", "r2")
 QM9_EXTENSIVE = ("u0", "u298", "h298", "g298", "cv", "zpve")
 QM9_ALL_12 = QM9_INTENSIVE + QM9_EXTENSIVE
 
+# In-memory caches so repeated seeds / tasks never re-tokenize 200k ZINC molecules on CPU.
+_DF_CACHE: Dict[Tuple[str, str, Optional[int], str], pd.DataFrame] = {}
+_TOK_CACHE: Dict[Tuple[str, str, Optional[int], int, str], Any] = {}
+_ENC_CACHE: Dict[Tuple[str, str, str, Optional[int], int, Optional[int], str], Tuple[List[List[str]], List[int]]] = {}
+
+
+def _get_cached_tokenizer(
+    dataset: str,
+    family: str,
+    vocab_limit: Optional[int],
+    fit_corpus: Sequence[str],
+    fit_limit: int,
+    seed: int,
+    data_root: Path,
+) -> Any:
+    if family == "randomized":
+        return build_stage2_tokenizer(family, list(fit_corpus[:fit_limit]), vocab_limit=vocab_limit, seed=seed)
+    key = (dataset, family, vocab_limit, fit_limit, str(data_root))
+    if key not in _TOK_CACHE:
+        _TOK_CACHE[key] = build_stage2_tokenizer(family, list(fit_corpus[:fit_limit]), vocab_limit=vocab_limit, seed=42)
+    return _TOK_CACHE[key]
+
+
+def _get_cached_encoded(
+    tok: Any,
+    dataset: str,
+    split: str,
+    family: str,
+    vocab_limit: Optional[int],
+    fit_limit: int,
+    max_rows: Optional[int],
+    smiles: Sequence[str],
+    atoms: Sequence[int],
+    *,
+    is_train: bool,
+    seed: int,
+    data_root: Path,
+) -> Tuple[List[List[str]], List[int]]:
+    if family == "randomized" and is_train:
+        return _encode_split(tok, family, list(smiles), is_train=True, seed=seed), list(atoms)
+    key = (dataset, split, family, vocab_limit, fit_limit, max_rows, str(data_root))
+    if key not in _ENC_CACHE:
+        seqs = _encode_split(tok, family, list(smiles), is_train=is_train, seed=42)
+        _ENC_CACHE[key] = (seqs, list(atoms))
+    return _ENC_CACHE[key]
+
 
 def _git_hash() -> str:
     try:
@@ -161,11 +207,14 @@ def _load_dataset_split(
     else:
         path = root / "processed" / dataset / f"{split}.parquet"
 
-    df = pd.read_parquet(path)
-    if max_rows is not None and max_rows < len(df):
-        rng = np.random.default_rng(101)
-        idx = np.sort(rng.choice(len(df), size=max_rows, replace=False))
-        df = df.iloc[idx].reset_index(drop=True)
+    df = _DF_CACHE.get((dataset, split, max_rows, str(root)))
+    if df is None:
+        df = pd.read_parquet(path)
+        if max_rows is not None and max_rows < len(df):
+            rng = np.random.default_rng(101)
+            idx = np.sort(rng.choice(len(df), size=max_rows, replace=False))
+            df = df.iloc[idx].reset_index(drop=True)
+        _DF_CACHE[(dataset, split, max_rows, str(root))] = df
     return df
 
 
@@ -258,16 +307,23 @@ def _run_causal_lm_arm(
     max_train = run_cfg.get("max_train_mols")
     max_val = run_cfg.get("max_val_mols")
 
-    df_tr = _load_dataset_split(dataset, "train", max_rows=max_train, data_root=data_root)
-    df_ev = _load_dataset_split(dataset, eval_split, max_rows=max_val, data_root=data_root)
+    root = data_root if data_root is not None else (REPO_ROOT / "data")
+    df_tr = _load_dataset_split(dataset, "train", max_rows=max_train, data_root=root)
+    df_ev = _load_dataset_split(dataset, eval_split, max_rows=max_val, data_root=root)
     tr_smi = df_tr["canonical_smiles"].astype(str).tolist()
     tr_atoms = [int(x) for x in df_tr["n_heavy_atoms"].tolist()]
     ev_smi = df_ev["canonical_smiles"].astype(str).tolist()
     ev_atoms = [int(x) for x in df_ev["n_heavy_atoms"].tolist()]
 
-    tok = build_stage2_tokenizer(family, tr_smi[:fit_limit], vocab_limit=vocab_limit, seed=seed)
-    tr_seqs = _encode_split(tok, family, tr_smi, is_train=True, seed=seed)
-    ev_seqs = _encode_split(tok, family, ev_smi, is_train=False, seed=seed)
+    tok = _get_cached_tokenizer(dataset, family, vocab_limit, tr_smi, fit_limit, seed, root)
+    tr_seqs, _ = _get_cached_encoded(
+        tok, dataset, "train", family, vocab_limit, fit_limit, max_train, tr_smi, tr_atoms,
+        is_train=True, seed=seed, data_root=root,
+    )
+    ev_seqs, _ = _get_cached_encoded(
+        tok, dataset, eval_split, family, vocab_limit, fit_limit, max_val, ev_smi, ev_atoms,
+        is_train=False, seed=seed, data_root=root,
+    )
     id_map = _build_token_id_map(tok, tr_seqs, tok_name=family)
     pad_id = id_map["<pad>"]
 
@@ -646,17 +702,27 @@ def _run_property_arm(
     fit_corpus = tr_smi
     if pretrained_ckpt is not None:
         id_map = pretrained_ckpt["id_map"]
-        # Re-instantiate tokenizer using the same ZINC250k train corpus if needed, or dataset train.
         zinc_df = _load_dataset_split("zinc250k", "train", max_rows=50000, data_root=root)
-        tok = build_stage2_tokenizer(family, zinc_df["canonical_smiles"].astype(str).tolist(), vocab_limit=vocab_limit, seed=seed)
+        tok = _get_cached_tokenizer(
+            "zinc250k", family, vocab_limit, zinc_df["canonical_smiles"].astype(str).tolist(), 50000, seed, root
+        )
     else:
-        tok = build_stage2_tokenizer(family, fit_corpus[:50000], vocab_limit=vocab_limit, seed=seed)
-        tr_seqs_tmp = _encode_split(tok, family, tr_smi, is_train=True, seed=seed)
+        tok = _get_cached_tokenizer(dataset, family, vocab_limit, fit_corpus, 50000, seed, root)
+        tr_seqs_tmp, _ = _get_cached_encoded(
+            tok, dataset, "train", family, vocab_limit, 50000, run_cfg.get("max_train_mols"), tr_smi, [1] * len(tr_smi),
+            is_train=True, seed=seed, data_root=root,
+        )
         id_map = _build_token_id_map(tok, tr_seqs_tmp, tok_name=family)
 
     pad_id = id_map["<pad>"]
-    tr_seqs = _encode_split(tok, family, tr_smi, is_train=True, seed=seed)
-    ev_seqs = _encode_split(tok, family, ev_smi, is_train=False, seed=seed)
+    tr_seqs, _ = _get_cached_encoded(
+        tok, dataset, "train", family, vocab_limit, 50000, run_cfg.get("max_train_mols"), tr_smi, [1] * len(tr_smi),
+        is_train=True, seed=seed, data_root=root,
+    )
+    ev_seqs, _ = _get_cached_encoded(
+        tok, dataset, eval_split, family, vocab_limit, 50000, run_cfg.get("max_val_mols"), ev_smi, [1] * len(ev_smi),
+        is_train=False, seed=seed, data_root=root,
+    )
     tr_ids, *_ = _encode_ids(tr_seqs, [1] * len(tr_seqs), id_map)
     ev_ids, ev_unk, ev_tot, _ = _encode_ids(ev_seqs, [1] * len(ev_seqs), id_map)
 
@@ -817,6 +883,199 @@ def _run_property_arm(
     }
 
 
+def _eval_locked_test_from_checkpoint(
+    run_cfg: Dict[str, Any],
+    run_dir: Path,
+    device: torch.device,
+    amp_mode: str,
+    amp_enabled: bool,
+    *,
+    data_root: Path,
+) -> Optional[Dict[str, Any]]:
+    """Forward-only evaluation of a saved model_final.pt checkpoint on locked_test (no retraining)."""
+
+    ckpt_path = run_dir / "model_final.pt"
+    if not ckpt_path.exists():
+        return None
+    rdBase.DisableLog("rdApp.*")
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    id_map: Dict[str, int] = ckpt["id_map"]
+    pad_id = id_map["<pad>"]
+    task = str(run_cfg["task"])
+    dataset = str(run_cfg["dataset"])
+    family = str(run_cfg["tokenizer_family"])
+    vocab_limit = run_cfg.get("vocab_limit")
+    preset = str(run_cfg["model_preset"])
+    seed = int(run_cfg["seed"])
+    fit_limit = int(run_cfg.get("fit_train_limit", 50000))
+
+    df_ev = _load_dataset_split(dataset, "locked_test", max_rows=run_cfg.get("max_val_mols"), data_root=data_root)
+    ev_smi = df_ev["canonical_smiles"].astype(str).tolist()
+    ev_atoms = [int(x) for x in df_ev["n_heavy_atoms"].tolist()] if "n_heavy_atoms" in df_ev.columns else [1] * len(ev_smi)
+
+    if run_cfg.get("pretrained_run_id"):
+        zinc_df = _load_dataset_split("zinc250k", "train", max_rows=50000, data_root=data_root)
+        tok = _get_cached_tokenizer("zinc250k", family, vocab_limit, zinc_df["canonical_smiles"].astype(str).tolist(), 50000, seed, data_root)
+    else:
+        df_tr = _load_dataset_split(dataset, "train", max_rows=run_cfg.get("max_train_mols"), data_root=data_root)
+        tok = _get_cached_tokenizer(dataset, family, vocab_limit, df_tr["canonical_smiles"].astype(str).tolist(), fit_limit, seed, data_root)
+
+    ev_seqs, _ = _get_cached_encoded(
+        tok, dataset, "locked_test", family, vocab_limit, fit_limit, run_cfg.get("max_val_mols"), ev_smi, ev_atoms,
+        is_train=False, seed=seed, data_root=data_root,
+    )
+    ev_ex, ev_unk, ev_tot, ev_trunc = _encode_ids(ev_seqs, ev_atoms, id_map)
+
+    t0 = time.perf_counter()
+    if task == "causal_lm":
+        model = MolWarpTransformer.from_preset(
+            preset,
+            vocab_size=len(id_map),
+            pos_encoding=str(run_cfg.get("pos_encoding", "rope")),
+            arch="causal",
+            dropout=0.0,
+        ).to(device)
+        model.load_state_dict(ckpt["model"])
+        model.eval()
+        total_bits = 0.0
+        total_atoms = 0
+        ln2 = math.log(2.0)
+        eval_bs = 64 if device.type == "cuda" else 32
+        with torch.no_grad():
+            for start in range(0, len(ev_ex), eval_bs):
+                batch = ev_ex[start : start + eval_bs]
+                ids_list = [e[0] for e in batch]
+                atoms_list = [e[1] for e in batch]
+                x, mask = _pad_batch(ids_list, pad_id)
+                x = x.to(device)
+                mask = mask.to(device)
+                inp = x[:, :-1]
+                labels = x[:, 1:].clone()
+                labels[mask[:, 1:] == 0] = -100
+                with _autocast_ctx(device, amp_mode, amp_enabled):
+                    logits = model(inp, attention_mask=mask[:, :-1])
+                    loss_sum = F.cross_entropy(
+                        logits.reshape(-1, logits.size(-1)),
+                        labels.reshape(-1),
+                        ignore_index=-100,
+                        reduction="sum",
+                    )
+                total_bits += float(loss_sum.item()) / ln2
+                total_atoms += sum(atoms_list)
+        return {
+            "run_id": run_cfg["run_id"],
+            "task": "causal_lm",
+            "dataset": dataset,
+            "eval_split": "locked_test",
+            "tokenizer_family": family,
+            "vocab_size": len(id_map),
+            "model_preset": preset,
+            "seed": seed,
+            "locked_test_bp_atom": float(total_bits / max(total_atoms, 1)),
+            "val_bp_atom": float(total_bits / max(total_atoms, 1)),
+            "locked_test_unk_rate": float(ev_unk / max(ev_tot, 1)),
+            "locked_test_truncated": int(ev_trunc),
+            "wall_sec": float(time.perf_counter() - t0),
+            "peak_vram_mb": float(peak_vram_mb(device)),
+        }
+
+    # Property / regression locked_test evaluation.
+    if task == "qm9_regression":
+        target_cols = list(QM9_ALL_12)
+        task_type = "regression"
+    else:
+        target_cols = [c for c in df_ev.columns if c.startswith("y_")]
+        mn_manifest = json.loads((data_root / "processed" / "moleculenet" / "manifest.json").read_text())
+        task_type = mn_manifest["datasets"][dataset.split(":", 1)[1]]["task_type"]
+
+    backbone = MolWarpTransformer.from_preset(
+        preset,
+        vocab_size=len(id_map),
+        pos_encoding=str(run_cfg.get("pos_encoding", "rope")),
+        arch="causal",
+        dropout=0.0,
+    ).to(device)
+    head = nn.Sequential(nn.LayerNorm(backbone.d_model), nn.Linear(backbone.d_model, len(target_cols))).to(device)
+    backbone.load_state_dict(ckpt["backbone"])
+    head.load_state_dict(ckpt["head"])
+    y_mean = np.asarray(ckpt["y_mean"], dtype=np.float32)
+    y_std = np.asarray(ckpt["y_std"], dtype=np.float32)
+    y_ev_raw = df_ev[target_cols].to_numpy(dtype=np.float32)
+
+    backbone.eval()
+    head.eval()
+    all_preds: List[np.ndarray] = []
+    with torch.no_grad():
+        for start in range(0, len(ev_ex), 64):
+            ids_list = [ev_ex[i][0] for i in range(start, min(start + 64, len(ev_ex)))]
+            x, mask = _pad_batch(ids_list, pad_id)
+            x = x.to(device)
+            mask = mask.to(device)
+            with _autocast_ctx(device, amp_mode, amp_enabled):
+                hidden = _encode_hidden(backbone, x, mask)
+                denom = mask.sum(dim=1, keepdim=True).clamp(min=1).to(hidden.dtype)
+                pooled = (hidden * mask.unsqueeze(-1).to(hidden.dtype)).sum(dim=1) / denom
+                preds = head(pooled).float().cpu().numpy()
+            all_preds.append(preds)
+    preds_np = np.vstack(all_preds) if all_preds else np.zeros_like(y_ev_raw)
+
+    metrics: Dict[str, Any] = {}
+    if task == "qm9_regression":
+        preds_native = preds_np * y_std + y_mean
+        per_t_mae: Dict[str, float] = {}
+        for i, col in enumerate(target_cols):
+            m = np.isfinite(y_ev_raw[:, i])
+            per_t_mae[col] = float(np.mean(np.abs(preds_native[m, i] - y_ev_raw[m, i])))
+        metrics["per_target_mae"] = per_t_mae
+        metrics["intensive_mean_z_mae"] = float(np.mean([per_t_mae[c] / float(y_std[target_cols.index(c)]) for c in QM9_INTENSIVE]))
+        metrics["extensive_mean_z_mae"] = float(np.mean([per_t_mae[c] / float(y_std[target_cols.index(c)]) for c in QM9_EXTENSIVE]))
+        metrics["primary_metric"] = metrics["intensive_mean_z_mae"]
+    elif task_type == "regression":
+        preds_native = preds_np * y_std + y_mean
+        m = np.isfinite(y_ev_raw)
+        rmse = float(math.sqrt(np.mean((preds_native[m] - y_ev_raw[m]) ** 2)))
+        metrics["rmse"] = rmse
+        metrics["primary_metric"] = rmse
+    else:
+        aucs: List[float] = []
+        for i in range(len(target_cols)):
+            m = np.isfinite(y_ev_raw[:, i])
+            yt = y_ev_raw[m, i]
+            yp = preds_np[m, i]
+            if len(np.unique(yt)) >= 2:
+                aucs.append(float(roc_auc_score(yt, yp)))
+        mean_auc = float(np.mean(aucs)) if aucs else float("nan")
+        metrics["roc_auc"] = mean_auc
+        metrics["primary_metric"] = mean_auc
+
+    return {
+        "run_id": run_cfg["run_id"],
+        "task": task,
+        "dataset": dataset,
+        "eval_split": "locked_test",
+        "tokenizer_family": family,
+        "vocab_size": len(id_map),
+        "model_preset": preset,
+        "seed": seed,
+        "locked_test_unk_rate": float(ev_unk / max(ev_tot, 1)),
+        "wall_sec": float(time.perf_counter() - t0),
+        "peak_vram_mb": float(peak_vram_mb(device)),
+        **metrics,
+    }
+
+
+def _arm_signature(run_cfg: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (
+        run_cfg["task"],
+        run_cfg["dataset"],
+        run_cfg["tokenizer_family"],
+        run_cfg.get("vocab_limit"),
+        run_cfg["model_preset"],
+        run_cfg.get("pos_encoding", "rope"),
+        run_cfg.get("parity_regime", "iso_flops"),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=str, default="experiments/manifest.json")
@@ -824,6 +1083,7 @@ def main() -> None:
     parser.add_argument("--mode", type=str, default="smoke", choices=["smoke", "full", "fallback_t4", "locked_test_final"])
     parser.add_argument("--budget-hours", type=float, default=12.0, help="Hard Colab GPU hour budget for smoke-test gate")
     parser.add_argument("--smoke-steps", type=int, default=10)
+    parser.add_argument("--fallback-only", action="store_true", help="In smoke mode, test & project only in_t4_fallback runs")
     parser.add_argument("--checkpoint-interval", type=int, default=250)
     parser.add_argument("--data-root", type=str, default=None, help="Optional override for data/ directory")
     parser.add_argument("--confirm-frozen-tag", action="store_true", help="Required for single-shot locked_test_final")
@@ -839,7 +1099,7 @@ def main() -> None:
     out_root.mkdir(parents=True, exist_ok=True)
 
     runs: List[Dict[str, Any]] = list(manifest["runs"])
-    if args.mode == "fallback_t4":
+    if args.mode == "fallback_t4" or (args.mode == "smoke" and args.fallback_only):
         runs = [r for r in runs if bool(r.get("in_t4_fallback", False))]
     elif args.mode == "locked_test_final":
         if not args.confirm_frozen_tag:
@@ -850,6 +1110,30 @@ def main() -> None:
 
     # Execute strictly in priority order (lowest priority number first).
     runs.sort(key=lambda r: (int(r.get("priority_tier", 1)), int(r.get("queue_order", 0)), r["run_id"]))
+
+    # In smoke mode, run 1 representative seed per unique arm and multiply est_full_wall_sec by seed count.
+    arm_seed_counts: Dict[str, int] = {}
+    arm_fallback_counts: Dict[str, int] = {}
+    if args.mode == "smoke":
+        reps: List[Dict[str, Any]] = []
+        sig_to_rep_id: Dict[Tuple[Any, ...], str] = {}
+        for r in runs:
+            sig = _arm_signature(r)
+            if sig not in sig_to_rep_id:
+                sig_to_rep_id[sig] = r["run_id"]
+                arm_seed_counts[r["run_id"]] = 0
+                arm_fallback_counts[r["run_id"]] = 0
+                reps.append(r)
+            rep_id = sig_to_rep_id[sig]
+            arm_seed_counts[rep_id] += 1
+            if bool(r.get("in_t4_fallback", False)):
+                arm_fallback_counts[rep_id] += 1
+        print(
+            f"[oneshot] smoke deduplicated {len(runs)} total runs -> {len(reps)} unique arms (1 seed/arm)",
+            flush=True,
+        )
+        runs = reps
+
     print(
         f"[oneshot] mode={args.mode} runs={len(runs)} git={git_hash[:8]} "
         f"manifest_sha={manifest_sha[:8]} out={out_root}",
@@ -865,22 +1149,39 @@ def main() -> None:
         run_id = str(run_cfg["run_id"])
         run_dir = out_root / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
-        done_path = run_dir / ("SMOKE_DONE.json" if args.mode == "smoke" else "DONE.json")
+        if args.mode == "smoke":
+            done_path = run_dir / "SMOKE_DONE.json"
+        elif args.mode == "locked_test_final":
+            done_path = run_dir / "LOCKED_TEST_DONE.json"
+        else:
+            done_path = run_dir / "DONE.json"
         fail_path = run_dir / "FAILED.json"
 
-        if args.mode != "smoke" and done_path.exists():
+        if args.mode not in ("smoke", "locked_test_final") and done_path.exists():
             prev = json.loads(done_path.read_text(encoding="utf-8"))
             if prev.get("manifest_sha256") == manifest_sha:
                 skipped += 1
                 continue
 
         device, amp_mode, amp_enabled = _resolve_device_and_precision(str(run_cfg.get("precision", "bf16")))
-        eval_split = "locked_test" if args.mode == "locked_test_final" else "val"
         s_steps = args.smoke_steps if args.mode == "smoke" else None
 
         try:
             print(f"[oneshot] ({idx}/{len(runs)}) START {run_id} ({run_cfg['task']}, {run_cfg['dataset']}, {run_cfg['tokenizer_family']})", flush=True)
-            if run_cfg["task"] == "causal_lm":
+            if args.mode == "locked_test_final":
+                res = _eval_locked_test_from_checkpoint(
+                    run_cfg,
+                    run_dir,
+                    device,
+                    amp_mode,
+                    amp_enabled,
+                    data_root=data_root,
+                )
+                if res is None:
+                    skipped += 1
+                    print(f"[oneshot] ({idx}/{len(runs)}) SKIP  {run_id} (no model_final.pt checkpoint)", flush=True)
+                    continue
+            elif run_cfg["task"] == "causal_lm":
                 res = _run_causal_lm_arm(
                     run_cfg,
                     run_dir,
@@ -889,7 +1190,7 @@ def main() -> None:
                     amp_enabled,
                     smoke_steps=s_steps,
                     checkpoint_interval_steps=args.checkpoint_interval,
-                    eval_split=eval_split,
+                    eval_split="val",
                     data_root=data_root,
                 )
             else:
@@ -901,7 +1202,7 @@ def main() -> None:
                     amp_mode,
                     amp_enabled,
                     smoke_steps=s_steps,
-                    eval_split=eval_split,
+                    eval_split="val",
                     data_root=data_root,
                 )
             res["git_hash"] = git_hash
@@ -912,6 +1213,8 @@ def main() -> None:
                 fail_path.unlink()
             completed += 1
             if args.mode == "smoke":
+                res["seed_multiplier"] = int(arm_seed_counts.get(run_id, 1))
+                res["fallback_seed_multiplier"] = int(arm_fallback_counts.get(run_id, 0))
                 smoke_results.append(res)
             print(
                 f"[oneshot] ({idx}/{len(runs)}) DONE  {run_id} wall={res['wall_sec']:.1f}s "
@@ -934,14 +1237,21 @@ def main() -> None:
             gc.collect()
 
     if args.mode == "smoke":
-        total_est_hours = sum(r.get("est_full_wall_sec", 0.0) for r in smoke_results) / 3600.0
+        total_est_hours = sum(
+            r.get("est_full_wall_sec", 0.0) * r.get("seed_multiplier", 1) for r in smoke_results
+        ) / 3600.0
+        fallback_est_hours = sum(
+            r.get("est_full_wall_sec", 0.0) * r.get("fallback_seed_multiplier", 0) for r in smoke_results
+        ) / 3600.0
         max_vram = max((r.get("peak_vram_mb", 0.0) for r in smoke_results), default=0.0)
         gate3_pass = (failed == 0) and (total_est_hours <= args.budget_hours)
         smoke_summary = {
             "gate3_verdict": "PASS" if gate3_pass else "FAIL",
+            "completed_unique_arms": completed,
             "completed": completed,
             "failed": failed,
             "projected_total_gpu_hours": round(total_est_hours, 3),
+            "projected_t4_fallback_gpu_hours": round(fallback_est_hours, 3),
             "budget_hours": args.budget_hours,
             "max_peak_vram_mb": round(max_vram, 1),
             "git_hash": git_hash,
@@ -949,7 +1259,9 @@ def main() -> None:
             "per_arm": [
                 {
                     "run_id": r["run_id"],
-                    "est_full_min": round(r.get("est_full_wall_sec", 0.0) / 60.0, 2),
+                    "seeds": r.get("seed_multiplier", 1),
+                    "est_single_seed_min": round(r.get("est_full_wall_sec", 0.0) / 60.0, 2),
+                    "est_all_seeds_min": round((r.get("est_full_wall_sec", 0.0) * r.get("seed_multiplier", 1)) / 60.0, 2),
                     "peak_vram_mb": round(r.get("peak_vram_mb", 0.0), 1),
                     "tokens_per_sec": round(r.get("tokens_per_sec", 0.0), 1),
                 }
@@ -966,6 +1278,7 @@ def main() -> None:
             json.dumps(
                 {
                     "completed": completed,
+                    "skipped_no_checkpoint": skipped,
                     "failed": failed,
                     "git_hash": git_hash,
                     "manifest_sha256": manifest_sha,

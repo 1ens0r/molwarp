@@ -54,9 +54,14 @@ def _build_fixture_data_root(tmp_path: Path) -> Path:
         _qm9_df(48).to_parquet(d / "train.parquet", index=False)
         _qm9_df(24).to_parquet(d / "val.parquet", index=False)
 
+    locked_dir = data_root / "locked_test"
+    locked_dir.mkdir(parents=True, exist_ok=True)
+    _qm9_df(16).to_parquet(locked_dir / "qm9_scaffold_test_locked.parquet", index=False)
+    _qm9_df(16).to_parquet(locked_dir / "qm9_c7h10o2_test_locked.parquet", index=False)
+
     mn_dir = data_root / "processed" / "moleculenet" / "bbbp"
     mn_dir.mkdir(parents=True, exist_ok=True)
-    for split, n_rows in (("train", 36), ("val", 18)):
+    for split, n_rows in (("train", 36), ("val", 18), ("test_locked", 12)):
         smis = [FIXTURE_SMILES[i % len(FIXTURE_SMILES)] for i in range(n_rows)]
         pd.DataFrame(
             {
@@ -228,3 +233,67 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
         check=False,
     )
     assert proc_lock.returncode != 0
+
+    # Full run -> forward-only locked_test_final once -> second locked_test_final rejected.
+    proc_full = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "colab_oneshot.py"),
+            "--manifest",
+            str(mpath),
+            "--out-dir",
+            str(out_dir),
+            "--data-root",
+            str(data_root),
+            "--mode",
+            "full",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_full.returncode == 0, f"Full CLI failed:\nSTDOUT:{proc_full.stdout}\nSTDERR:{proc_full.stderr}"
+    assert len(list(out_dir.rglob("DONE.json"))) == 3
+
+    proc_test = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "colab_oneshot.py"),
+            "--manifest",
+            str(mpath),
+            "--out-dir",
+            str(out_dir),
+            "--data-root",
+            str(data_root),
+            "--mode",
+            "locked_test_final",
+            "--confirm-frozen-tag",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_test.returncode == 0, f"Locked test failed:\nSTDOUT:{proc_test.stdout}\nSTDERR:{proc_test.stderr}"
+    assert len(list(out_dir.rglob("LOCKED_TEST_DONE.json"))) == 3
+    assert len(list(out_dir.rglob("LOCKED_TEST_COMPLETE.json"))) == 1
+
+    # Second locked_test_final invocation MUST fail.
+    proc_test2 = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "colab_oneshot.py"),
+            "--manifest",
+            str(mpath),
+            "--out-dir",
+            str(out_dir),
+            "--data-root",
+            str(data_root),
+            "--mode",
+            "locked_test_final",
+            "--confirm-frozen-tag",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_test2.returncode != 0
