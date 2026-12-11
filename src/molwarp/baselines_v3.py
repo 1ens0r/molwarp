@@ -79,7 +79,6 @@ def _format_ring_num(num: int) -> str:
 
 def _smiles_roundtrip_exact(smiles_a: str, smiles_b: str) -> bool:
     from rdkit import Chem, rdBase
-    from rdkit.Chem import inchi
 
     try:
         with rdBase.BlockLogs():
@@ -89,9 +88,7 @@ def _smiles_roundtrip_exact(smiles_a: str, smiles_b: str) -> bool:
                 return False
             can_a = Chem.MolToSmiles(mol_a, canonical=True, isomericSmiles=True)
             can_b = Chem.MolToSmiles(mol_b, canonical=True, isomericSmiles=True)
-            if can_a != can_b:
-                return False
-            return inchi.MolToInchiKey(mol_a) == inchi.MolToInchiKey(mol_b)
+            return can_a == can_b
     except Exception:
         return False
 
