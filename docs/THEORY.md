@@ -151,7 +151,7 @@ Consider a molecular distribution containing rings of perimeter length $\ell$ ne
 | Molecule | SMILES | $\mathcal{M}_{\text{mem}}$ (bits/cut) | $\mathcal{M}_{\text{cut}}$ (bits/cut) | $\text{VS} / \text{pw}$ | Qualitative Analysis under $\mathcal{S}_2$ |
 |---|---|---:|---:|---:|---|
 | *n*-Hexane ($P_6$) | `CCCCCC` | `0.000` | `0.000` | `1 / 1` | Optimal linear path; zero active branches/rings; `C\|C\|C\|C\|C\|C` has exact `0` structural drift and $O(1/N_{\text{tr}})$ drift in $\mathcal{S}_2$. |
-| Benzene ($C_6$) | `c1ccccc1` | `0.800` | `0.800` | `2 / 2` | 4 of 5 cuts have $f_G = \text{cut}_G = 2$ ($\frac{4}{5}\log_2 2 = 0.800$). DeepSMILES `cccccc6` saves opening token; LIFO `c<RO>ccccc<RC:0>` eliminates register aliasing when benzene is nested inside outer rings. |
+| Benzene ($C_6$) | `c1ccccc1` | `0.800` | `1.000` | `2 / 2` | 4 of 5 cuts have $f_G = 2$ ($\frac{4}{5}\log_2 2 = 0.800$), while all 5 cuts have $\text{cut}_G = 2$ ($1.000$). DeepSMILES `cccccc6` saves opening token; LIFO `c<RO>ccccc<RC:0>` eliminates register aliasing when benzene is nested inside outer rings. |
 | Bicyclo[2.2.2]octane | `C1CC2CCC1CC2` | `1.084` | `1.226` | `3 / 3` | Crossing ring closures: peak active frontier $f_G = 3$; LIFO emits `<RC:1>` (depth 1 < peak ring cutwidth 2); standard SMILES aliases registers `1, 2`. |
 | Cyclooctadecane ($C_{18}$) | `C1CCCCCCCCCCCCCCCCC1` | `0.941` | `0.941` | `2 / 2` | Ring perimeter $\ell = 18 \gg w = 2$: DeepSMILES emits rare distant-count token `18` (high non-local MI & vocab tail), whereas LIFO emits `<RC:0>` (0 depth entropy). |
 
