@@ -1,0 +1,632 @@
+{
+  "generated_at": "2026-12-11T17:31:33",
+  "git_hash": "74559aaa9cbca8e4622fd85e6f2ac4a8dd89ad3d",
+  "model_preset": "pilot_1.2m",
+  "model_config": {
+    "d_model": 160,
+    "n_layers": 4,
+    "n_heads": 4,
+    "d_ff": 640,
+    "max_seq_len": 512
+  },
+  "selection_iso_flops": 600000000000.0,
+  "winning_candidate_family": "molwarp_v3_mi_uncap",
+  "candidate_selection_means": {
+    "molwarp_v3_mi": 2.8493238287498506,
+    "molwarp_v3_mi_uncap": 2.8167698612289764,
+    "molwarp_v3_freq": 2.8549761164512746
+  },
+  "rank_flip_audit": {
+    "qm9": {
+      "kendall_tau_3e-4_vs_3e-3": 0.7117903930131004
+    },
+    "zinc250k": {
+      "kendall_tau_3e-4_vs_3e-3": 0.6956521739130435
+    },
+    "macrocycles": {
+      "kendall_tau_3e-4_vs_3e-3": 0.774891774891775
+    }
+  },
+  "frozen_arms": {
+    "qm9": {
+      "ais_ucak": {
+        "family": "ais_ucak",
+        "vocab_limit": null,
+        "actual_vocab_size": 391,
+        "fertility": 1.6723034734917732,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.9281770929846305
+      },
+      "ape": {
+        "family": "ape",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.9059643510054844,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.38677209611843
+      },
+      "bpe_canon": {
+        "family": "bpe_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.8208409506398537,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3309954876819865
+      },
+      "bpe_canon_length_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 192,
+        "actual_vocab_size": 196,
+        "fertility": 1.176416819012797,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3134783145688305
+      },
+      "bpe_canon_vocab_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.8208409506398537,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3309954876819865
+      },
+      "canonical": {
+        "family": "canonical",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 2.607061243144424,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.574349738861644
+      },
+      "deepsmiles_bpe": {
+        "family": "deepsmiles_bpe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 301,
+        "fertility": 0.8115859232175503,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.601756099272901
+      },
+      "deepsmiles_full": {
+        "family": "deepsmiles_full",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 2.3625457038391224,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.7783063477529275
+      },
+      "deepsmiles_rings": {
+        "family": "deepsmiles_rings",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 2.4371572212065815,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.7191913718185683
+      },
+      "lifo_atomic": {
+        "family": "lifo_atomic",
+        "vocab_limit": null,
+        "actual_vocab_size": 254,
+        "fertility": 1.6702468007312614,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.153231080673796
+      },
+      "lifo_pure": {
+        "family": "lifo_pure",
+        "vocab_limit": null,
+        "actual_vocab_size": 202,
+        "fertility": 2.607061243144424,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3211223378446815
+      },
+      "molwarp_v3_freq": {
+        "family": "molwarp_v3_freq",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 1.3795703839122486,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.077934769609191
+      },
+      "molwarp_v3_mi": {
+        "family": "molwarp_v3_mi",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 1.4402422303473492,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.1290144444443975
+      },
+      "molwarp_v3_mi_uncap": {
+        "family": "molwarp_v3_mi_uncap",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 1.4402422303473492,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.1290144444443975
+      },
+      "randomized": {
+        "family": "randomized",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 2.805644424131627,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 4.203678776407968
+      },
+      "rcm": {
+        "family": "rcm",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 2.665105118829982,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.760818563236373
+      },
+      "safe": {
+        "family": "safe",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 3.0260511882998173,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 4.0233874330268105
+      },
+      "selfies": {
+        "family": "selfies",
+        "vocab_limit": null,
+        "actual_vocab_size": 263,
+        "fertility": 1.579981718464351,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.7590357388853533
+      },
+      "smiles_regex": {
+        "family": "smiles_regex",
+        "vocab_limit": null,
+        "actual_vocab_size": 221,
+        "fertility": 1.6702468007312614,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.390995491997078
+      },
+      "smirk_gpe": {
+        "family": "smirk_gpe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.9900594149908593,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.4418279444441606
+      },
+      "spe": {
+        "family": "spe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.8234689213893968,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.40063479070435
+      },
+      "unigram_canon": {
+        "family": "unigram_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.7857632541133455,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.336003682841966
+      }
+    },
+    "zinc250k": {
+      "ais_ucak": {
+        "family": "ais_ucak",
+        "vocab_limit": null,
+        "actual_vocab_size": 601,
+        "fertility": 1.6574618913033405,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.8484515795038
+      },
+      "ape": {
+        "family": "ape",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.734652272621971,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.8708800198716196
+      },
+      "bpe_canon": {
+        "family": "bpe_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.6818329240606033,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.839471592246171
+      },
+      "bpe_canon_length_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.5309734513274337,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.9900866737360805
+      },
+      "bpe_canon_vocab_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.5309734513274337,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.9900866737360805
+      },
+      "canonical": {
+        "family": "canonical",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.8897280266876708,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.1747624929023623
+      },
+      "deepsmiles_bpe": {
+        "family": "deepsmiles_bpe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 301,
+        "fertility": 0.6493073252096557,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.1089728727407504
+      },
+      "deepsmiles_full": {
+        "family": "deepsmiles_full",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 1.9149793819209564,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.5696883106669777
+      },
+      "deepsmiles_rings": {
+        "family": "deepsmiles_rings",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 1.7861743038502524,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.381391538441582
+      },
+      "lifo_atomic": {
+        "family": "lifo_atomic",
+        "vocab_limit": null,
+        "actual_vocab_size": 249,
+        "fertility": 1.6555622480656071,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.918029004495836
+      },
+      "lifo_pure": {
+        "family": "lifo_pure",
+        "vocab_limit": null,
+        "actual_vocab_size": 202,
+        "fertility": 1.8897280266876708,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.988180239445437
+      },
+      "molwarp_v3_freq": {
+        "family": "molwarp_v3_freq",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.6554232497799194,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.6495234244869774
+      },
+      "molwarp_v3_mi": {
+        "family": "molwarp_v3_mi",
+        "vocab_limit": 512,
+        "actual_vocab_size": 516,
+        "fertility": 0.614001760644952,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.6510875931104
+      },
+      "molwarp_v3_mi_uncap": {
+        "family": "molwarp_v3_mi_uncap",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.5354213964694435,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.6394443427536083
+      },
+      "randomized": {
+        "family": "randomized",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.983227540193671,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.8742910952007334
+      },
+      "rcm": {
+        "family": "rcm",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.950331279247556,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.418154441774341
+      },
+      "safe": {
+        "family": "safe",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 2.3528703145994534,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.566467083696308
+      },
+      "selfies": {
+        "family": "selfies",
+        "vocab_limit": null,
+        "actual_vocab_size": 272,
+        "fertility": 1.6078395033127926,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.6939142490085066
+      },
+      "smiles_regex": {
+        "family": "smiles_regex",
+        "vocab_limit": null,
+        "actual_vocab_size": 216,
+        "fertility": 1.6555622480656071,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.2166923300052894
+      },
+      "smirk_gpe": {
+        "family": "smirk_gpe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 1.0,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.1806983127122552
+      },
+      "spe": {
+        "family": "spe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.6846592225362554,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.8282155347192326
+      },
+      "unigram_canon": {
+        "family": "unigram_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.7187138025297688,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.927598457497558
+      }
+    },
+    "macrocycles": {
+      "ais_ucak": {
+        "family": "ais_ucak",
+        "vocab_limit": null,
+        "actual_vocab_size": 594,
+        "fertility": 1.7009864364981504,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 4.159183274431784
+      },
+      "ape": {
+        "family": "ape",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.812076140567201,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.116815718449691
+      },
+      "bpe_canon": {
+        "family": "bpe_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.7481504315659679,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.910664451961768
+      },
+      "bpe_canon_length_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 1024,
+        "actual_vocab_size": 1028,
+        "fertility": 0.4005856966707768,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3438083337058138
+      },
+      "bpe_canon_vocab_matched": {
+        "family": "bpe_canon",
+        "vocab_limit": 4096,
+        "actual_vocab_size": 4100,
+        "fertility": 0.28968865598027127,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.065933514113046
+      },
+      "canonical": {
+        "family": "canonical",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.9126078914919853,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.5145543449080625
+      },
+      "deepsmiles_bpe": {
+        "family": "deepsmiles_bpe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 301,
+        "fertility": 0.7122379778051788,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3492102057070614
+      },
+      "deepsmiles_full": {
+        "family": "deepsmiles_full",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 2.0527127003699137,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.8280142623201923
+      },
+      "deepsmiles_rings": {
+        "family": "deepsmiles_rings",
+        "vocab_limit": null,
+        "actual_vocab_size": 210,
+        "fertility": 1.785989519112207,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.6123382496933107
+      },
+      "lifo_atomic": {
+        "family": "lifo_atomic",
+        "vocab_limit": null,
+        "actual_vocab_size": 248,
+        "fertility": 1.6998689889025893,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.0995249669891116
+      },
+      "lifo_pure": {
+        "family": "lifo_pure",
+        "vocab_limit": null,
+        "actual_vocab_size": 202,
+        "fertility": 1.9126078914919853,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.129100153764756
+      },
+      "molwarp_v3_freq": {
+        "family": "molwarp_v3_freq",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.6724722564734895,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.7100524671598203
+      },
+      "molwarp_v3_mi": {
+        "family": "molwarp_v3_mi",
+        "vocab_limit": 384,
+        "actual_vocab_size": 388,
+        "fertility": 0.686652281134402,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.7046581615469614
+      },
+      "molwarp_v3_mi_uncap": {
+        "family": "molwarp_v3_mi_uncap",
+        "vocab_limit": 4096,
+        "actual_vocab_size": 3349,
+        "fertility": 0.2621763255240444,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.5942300685192823
+      },
+      "randomized": {
+        "family": "randomized",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.9880548705302097,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 4.121778755396008
+      },
+      "rcm": {
+        "family": "rcm",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 1.972102342786683,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.647250352892042
+      },
+      "safe": {
+        "family": "safe",
+        "vocab_limit": null,
+        "actual_vocab_size": 169,
+        "fertility": 2.2330456226880395,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.8844495985658627
+      },
+      "selfies": {
+        "family": "selfies",
+        "vocab_limit": null,
+        "actual_vocab_size": 275,
+        "fertility": 1.6754392725030827,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.9597062003860684
+      },
+      "smiles_regex": {
+        "family": "smiles_regex",
+        "vocab_limit": null,
+        "actual_vocab_size": 215,
+        "fertility": 1.6998689889025893,
+        "lr": 0.001,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.483369736427269
+      },
+      "smirk_gpe": {
+        "family": "smirk_gpe",
+        "vocab_limit": 1024,
+        "actual_vocab_size": 1028,
+        "fertility": 0.8229038224414303,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.3195993788670086
+      },
+      "spe": {
+        "family": "spe",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.750154130702836,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 2.9844730166944466
+      },
+      "unigram_canon": {
+        "family": "unigram_canon",
+        "vocab_limit": 256,
+        "actual_vocab_size": 260,
+        "fertility": 0.7610203452527744,
+        "lr": 0.003,
+        "batch_tokens": 512,
+        "sel_val_bp_atom": 3.032784087610816
+      }
+    }
+  }
+}
