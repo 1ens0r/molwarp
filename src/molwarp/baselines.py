@@ -45,6 +45,7 @@ from .tokenizer import (
     _proxy_w as _tokenizer_proxy_w,
     _render as _tokenizer_render,
 )
+from .tokenizer_v2 import MolWarpV2GlyphTokenizer, MolWarpV2Tokenizer
 
 _DEFAULT_BPE_CORPUS: Tuple[str, ...] = (
     # alkanes / small building blocks
@@ -1069,6 +1070,11 @@ _TOKENIZER_REGISTRY.update(
         # FIXED_VOCAB_BASELINES/EXTERNAL_BASELINES lists so those stay intact).
         "molwarp": MolWarpTokenizer,
         "molwarptokenizer": MolWarpTokenizer,
+        # Act II unified LIFO Ring-Stack + glyph-safe subword tokenizers.
+        "molwarp_v2": MolWarpV2Tokenizer,
+        "molwarpv2": MolWarpV2Tokenizer,
+        "molwarp_v2_glyph": MolWarpV2GlyphTokenizer,
+        "molwarpv2glyph": MolWarpV2GlyphTokenizer,
     }
 )
 
