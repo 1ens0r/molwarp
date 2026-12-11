@@ -1,0 +1,3234 @@
+{
+  "batch_tokens_values": [
+    512,
+    1024
+  ],
+  "dataset": "zinc250k",
+  "kendall_tau_by_batch_tokens": {
+    "512|1024": 0.8181818181818182
+  },
+  "kendall_tau_by_lr": {
+    "0.0001|0.0003": 1.0,
+    "0.0001|0.001": 0.6727272727272727,
+    "0.0001|0.003": 0.38181818181818183,
+    "0.0003|0.001": 0.6727272727272727,
+    "0.0003|0.003": 0.38181818181818183,
+    "0.001|0.003": 0.6363636363636364
+  },
+  "lr_values": [
+    0.0001,
+    0.0003,
+    0.001,
+    0.003
+  ],
+  "rank_flipped_with_batch_tokens": true,
+  "rank_flipped_with_lr": true,
+  "rank_swap_pairs": {
+    "batch_tokens": [
+      {
+        "condition_a": "512",
+        "condition_b": "1024",
+        "rank_a": [
+          7,
+          9
+        ],
+        "rank_b": [
+          9,
+          8
+        ],
+        "score_a": [
+          3.8139559270003875,
+          3.956223466305798
+        ],
+        "score_b": [
+          4.030433068582451,
+          3.970026749395082
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "canonical"
+      },
+      {
+        "condition_a": "512",
+        "condition_b": "1024",
+        "rank_a": [
+          7,
+          8
+        ],
+        "rank_b": [
+          9,
+          6
+        ],
+        "score_a": [
+          3.8139559270003875,
+          3.847492427349497
+        ],
+        "score_b": [
+          4.030433068582451,
+          3.9048999386539873
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "512",
+        "condition_b": "1024",
+        "rank_a": [
+          1,
+          2
+        ],
+        "rank_b": [
+          2,
+          1
+        ],
+        "score_a": [
+          3.318327301120046,
+          3.3502564368919407
+        ],
+        "score_b": [
+          3.416895321517153,
+          3.4157758839170245
+        ],
+        "tokenizer_a": "length_matched_control",
+        "tokenizer_b": "molwarp_v2"
+      },
+      {
+        "condition_a": "512",
+        "condition_b": "1024",
+        "rank_a": [
+          4,
+          3
+        ],
+        "rank_b": [
+          3,
+          4
+        ],
+        "score_a": [
+          3.594577550220505,
+          3.4992843409560814
+        ],
+        "score_b": [
+          3.722132682528136,
+          3.8025163026596043
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "512",
+        "condition_b": "1024",
+        "rank_a": [
+          6,
+          8
+        ],
+        "rank_b": [
+          7,
+          6
+        ],
+        "score_a": [
+          3.796631829416324,
+          3.847492427349497
+        ],
+        "score_b": [
+          3.915547886550144,
+          3.9048999386539873
+        ],
+        "tokenizer_a": "smirk_gpe",
+        "tokenizer_b": "spe"
+      }
+    ],
+    "lr": [
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          3
+        ],
+        "rank_b": [
+          3,
+          1
+        ],
+        "score_a": [
+          4.826769022347392,
+          5.510183251811976
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.6570411464713732
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "length_matched_control"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          4
+        ],
+        "rank_b": [
+          3,
+          2
+        ],
+        "score_a": [
+          4.826769022347392,
+          5.878171776845508
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.7964847758093705
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          1
+        ],
+        "rank_b": [
+          3,
+          4
+        ],
+        "score_a": [
+          4.826769022347392,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          8,
+          9
+        ],
+        "rank_b": [
+          8,
+          7
+        ],
+        "score_a": [
+          10.078240191760445,
+          10.714024130918462
+        ],
+        "score_b": [
+          4.463237538473242,
+          4.279008650432942
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          8,
+          7
+        ],
+        "rank_b": [
+          8,
+          9
+        ],
+        "score_a": [
+          10.078240191760445,
+          9.722202157124018
+        ],
+        "score_b": [
+          4.463237538473242,
+          4.475135856323882
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          3,
+          1
+        ],
+        "rank_b": [
+          1,
+          4
+        ],
+        "score_a": [
+          5.510183251811976,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.6570411464713732,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "length_matched_control",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          5,
+          6
+        ],
+        "rank_b": [
+          6,
+          5
+        ],
+        "score_a": [
+          6.205723719939371,
+          7.849738892089262
+        ],
+        "score_b": [
+          4.242467378696595,
+          4.060370083566811
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          4,
+          1
+        ],
+        "rank_b": [
+          2,
+          4
+        ],
+        "score_a": [
+          5.878171776845508,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.7964847758093705,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "molwarp_v2",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.001",
+        "rank_a": [
+          9,
+          7
+        ],
+        "rank_b": [
+          7,
+          9
+        ],
+        "score_a": [
+          10.714024130918462,
+          9.722202157124018
+        ],
+        "score_b": [
+          4.279008650432942,
+          4.475135856323882
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          3
+        ],
+        "rank_b": [
+          5,
+          1
+        ],
+        "score_a": [
+          4.826769022347392,
+          5.510183251811976
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.318327301120046
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "length_matched_control"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          5
+        ],
+        "rank_b": [
+          5,
+          4
+        ],
+        "score_a": [
+          4.826769022347392,
+          6.205723719939371
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.594577550220505
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v1"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          4
+        ],
+        "rank_b": [
+          5,
+          2
+        ],
+        "score_a": [
+          4.826769022347392,
+          5.878171776845508
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.3502564368919407
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          9
+        ],
+        "rank_b": [
+          5,
+          3
+        ],
+        "score_a": [
+          4.826769022347392,
+          10.714024130918462
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          1
+        ],
+        "rank_b": [
+          5,
+          8
+        ],
+        "score_a": [
+          4.826769022347392,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.847492427349497
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          9
+        ],
+        "rank_b": [
+          7,
+          3
+        ],
+        "score_a": [
+          10.078240191760445,
+          10.714024130918462
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          7
+        ],
+        "rank_b": [
+          7,
+          10
+        ],
+        "score_a": [
+          10.078240191760445,
+          9.722202157124018
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          1
+        ],
+        "rank_b": [
+          7,
+          8
+        ],
+        "score_a": [
+          10.078240191760445,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.847492427349497
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          10,
+          7
+        ],
+        "rank_b": [
+          9,
+          10
+        ],
+        "score_a": [
+          11.643075683641639,
+          9.722202157124018
+        ],
+        "score_b": [
+          3.956223466305798,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "canonical",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          3,
+          1
+        ],
+        "rank_b": [
+          1,
+          8
+        ],
+        "score_a": [
+          5.510183251811976,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.318327301120046,
+          3.847492427349497
+        ],
+        "tokenizer_a": "length_matched_control",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          5,
+          9
+        ],
+        "rank_b": [
+          4,
+          3
+        ],
+        "score_a": [
+          6.205723719939371,
+          10.714024130918462
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          5,
+          1
+        ],
+        "rank_b": [
+          4,
+          8
+        ],
+        "score_a": [
+          6.205723719939371,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          4,
+          1
+        ],
+        "rank_b": [
+          2,
+          8
+        ],
+        "score_a": [
+          5.878171776845508,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.3502564368919407,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v2",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          7
+        ],
+        "rank_b": [
+          3,
+          10
+        ],
+        "score_a": [
+          10.714024130918462,
+          9.722202157124018
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          6
+        ],
+        "rank_b": [
+          3,
+          6
+        ],
+        "score_a": [
+          10.714024130918462,
+          7.849738892089262
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.796631829416324
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          1
+        ],
+        "rank_b": [
+          3,
+          8
+        ],
+        "score_a": [
+          10.714024130918462,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0001",
+        "condition_b": "0.003",
+        "rank_a": [
+          6,
+          1
+        ],
+        "rank_b": [
+          6,
+          8
+        ],
+        "score_a": [
+          7.849738892089262,
+          4.5778673853954714
+        ],
+        "score_b": [
+          3.796631829416324,
+          3.847492427349497
+        ],
+        "tokenizer_a": "smirk_gpe",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          3
+        ],
+        "rank_b": [
+          3,
+          1
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.653678241781522
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.6570411464713732
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "length_matched_control"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          4
+        ],
+        "rank_b": [
+          3,
+          2
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.996713641624867
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.7964847758093705
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          2,
+          1
+        ],
+        "rank_b": [
+          3,
+          4
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.9488101803684126,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          8,
+          9
+        ],
+        "rank_b": [
+          8,
+          7
+        ],
+        "score_a": [
+          7.241719953318445,
+          7.668647054638998
+        ],
+        "score_b": [
+          4.463237538473242,
+          4.279008650432942
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          8,
+          7
+        ],
+        "rank_b": [
+          8,
+          9
+        ],
+        "score_a": [
+          7.241719953318445,
+          7.057302930289575
+        ],
+        "score_b": [
+          4.463237538473242,
+          4.475135856323882
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          3,
+          1
+        ],
+        "rank_b": [
+          1,
+          4
+        ],
+        "score_a": [
+          4.653678241781522,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.6570411464713732,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "length_matched_control",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          5,
+          6
+        ],
+        "rank_b": [
+          6,
+          5
+        ],
+        "score_a": [
+          5.41892727386189,
+          6.496232199365957
+        ],
+        "score_b": [
+          4.242467378696595,
+          4.060370083566811
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          4,
+          1
+        ],
+        "rank_b": [
+          2,
+          4
+        ],
+        "score_a": [
+          4.996713641624867,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.7964847758093705,
+          3.9526718457829673
+        ],
+        "tokenizer_a": "molwarp_v2",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.001",
+        "rank_a": [
+          9,
+          7
+        ],
+        "rank_b": [
+          7,
+          9
+        ],
+        "score_a": [
+          7.668647054638998,
+          7.057302930289575
+        ],
+        "score_b": [
+          4.279008650432942,
+          4.475135856323882
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          3
+        ],
+        "rank_b": [
+          5,
+          1
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.653678241781522
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.318327301120046
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "length_matched_control"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          5
+        ],
+        "rank_b": [
+          5,
+          4
+        ],
+        "score_a": [
+          4.4404670952514795,
+          5.41892727386189
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.594577550220505
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v1"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          4
+        ],
+        "rank_b": [
+          5,
+          2
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.996713641624867
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.3502564368919407
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          9
+        ],
+        "rank_b": [
+          5,
+          3
+        ],
+        "score_a": [
+          4.4404670952514795,
+          7.668647054638998
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          2,
+          1
+        ],
+        "rank_b": [
+          5,
+          8
+        ],
+        "score_a": [
+          4.4404670952514795,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.847492427349497
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          9
+        ],
+        "rank_b": [
+          7,
+          3
+        ],
+        "score_a": [
+          7.241719953318445,
+          7.668647054638998
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          7
+        ],
+        "rank_b": [
+          7,
+          10
+        ],
+        "score_a": [
+          7.241719953318445,
+          7.057302930289575
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          1
+        ],
+        "rank_b": [
+          7,
+          8
+        ],
+        "score_a": [
+          7.241719953318445,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.847492427349497
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          10,
+          7
+        ],
+        "rank_b": [
+          9,
+          10
+        ],
+        "score_a": [
+          8.844879738423252,
+          7.057302930289575
+        ],
+        "score_b": [
+          3.956223466305798,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "canonical",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          3,
+          1
+        ],
+        "rank_b": [
+          1,
+          8
+        ],
+        "score_a": [
+          4.653678241781522,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.318327301120046,
+          3.847492427349497
+        ],
+        "tokenizer_a": "length_matched_control",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          5,
+          9
+        ],
+        "rank_b": [
+          4,
+          3
+        ],
+        "score_a": [
+          5.41892727386189,
+          7.668647054638998
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          5,
+          1
+        ],
+        "rank_b": [
+          4,
+          8
+        ],
+        "score_a": [
+          5.41892727386189,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          4,
+          1
+        ],
+        "rank_b": [
+          2,
+          8
+        ],
+        "score_a": [
+          4.996713641624867,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.3502564368919407,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v2",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          7
+        ],
+        "rank_b": [
+          3,
+          10
+        ],
+        "score_a": [
+          7.668647054638998,
+          7.057302930289575
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          6
+        ],
+        "rank_b": [
+          3,
+          6
+        ],
+        "score_a": [
+          7.668647054638998,
+          6.496232199365957
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.796631829416324
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          9,
+          1
+        ],
+        "rank_b": [
+          3,
+          8
+        ],
+        "score_a": [
+          7.668647054638998,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.0003",
+        "condition_b": "0.003",
+        "rank_a": [
+          6,
+          1
+        ],
+        "rank_b": [
+          6,
+          8
+        ],
+        "score_a": [
+          6.496232199365957,
+          4.345956502505653
+        ],
+        "score_b": [
+          3.796631829416324,
+          3.847492427349497
+        ],
+        "tokenizer_a": "smirk_gpe",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          3,
+          6
+        ],
+        "rank_b": [
+          5,
+          4
+        ],
+        "score_a": [
+          3.9488101803684126,
+          4.242467378696595
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.594577550220505
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v1"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          3,
+          7
+        ],
+        "rank_b": [
+          5,
+          3
+        ],
+        "score_a": [
+          3.9488101803684126,
+          4.279008650432942
+        ],
+        "score_b": [
+          3.792588357767518,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "ape",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          8,
+          4
+        ],
+        "rank_b": [
+          7,
+          8
+        ],
+        "score_a": [
+          4.463237538473242,
+          3.9526718457829673
+        ],
+        "score_b": [
+          3.8139559270003875,
+          3.847492427349497
+        ],
+        "tokenizer_a": "atom_in_smiles",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          10,
+          9
+        ],
+        "rank_b": [
+          9,
+          10
+        ],
+        "score_a": [
+          5.053770451831161,
+          4.475135856323882
+        ],
+        "score_b": [
+          3.956223466305798,
+          3.9979656916581163
+        ],
+        "tokenizer_a": "canonical",
+        "tokenizer_b": "selfies"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          6,
+          7
+        ],
+        "rank_b": [
+          4,
+          3
+        ],
+        "score_a": [
+          4.242467378696595,
+          4.279008650432942
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.4992843409560814
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "molwarp_v2_glyph"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          6,
+          5
+        ],
+        "rank_b": [
+          4,
+          6
+        ],
+        "score_a": [
+          4.242467378696595,
+          4.060370083566811
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.796631829416324
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          6,
+          4
+        ],
+        "rank_b": [
+          4,
+          8
+        ],
+        "score_a": [
+          4.242467378696595,
+          3.9526718457829673
+        ],
+        "score_b": [
+          3.594577550220505,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v1",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          7,
+          5
+        ],
+        "rank_b": [
+          3,
+          6
+        ],
+        "score_a": [
+          4.279008650432942,
+          4.060370083566811
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.796631829416324
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "smirk_gpe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          7,
+          4
+        ],
+        "rank_b": [
+          3,
+          8
+        ],
+        "score_a": [
+          4.279008650432942,
+          3.9526718457829673
+        ],
+        "score_b": [
+          3.4992843409560814,
+          3.847492427349497
+        ],
+        "tokenizer_a": "molwarp_v2_glyph",
+        "tokenizer_b": "spe"
+      },
+      {
+        "condition_a": "0.001",
+        "condition_b": "0.003",
+        "rank_a": [
+          5,
+          4
+        ],
+        "rank_b": [
+          6,
+          8
+        ],
+        "score_a": [
+          4.060370083566811,
+          3.9526718457829673
+        ],
+        "score_b": [
+          3.796631829416324,
+          3.847492427349497
+        ],
+        "tokenizer_a": "smirk_gpe",
+        "tokenizer_b": "spe"
+      }
+    ]
+  },
+  "rank_swap_pairs_by_batch_tokens": [
+    {
+      "condition_a": "512",
+      "condition_b": "1024",
+      "rank_a": [
+        7,
+        9
+      ],
+      "rank_b": [
+        9,
+        8
+      ],
+      "score_a": [
+        3.8139559270003875,
+        3.956223466305798
+      ],
+      "score_b": [
+        4.030433068582451,
+        3.970026749395082
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "canonical"
+    },
+    {
+      "condition_a": "512",
+      "condition_b": "1024",
+      "rank_a": [
+        7,
+        8
+      ],
+      "rank_b": [
+        9,
+        6
+      ],
+      "score_a": [
+        3.8139559270003875,
+        3.847492427349497
+      ],
+      "score_b": [
+        4.030433068582451,
+        3.9048999386539873
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "512",
+      "condition_b": "1024",
+      "rank_a": [
+        1,
+        2
+      ],
+      "rank_b": [
+        2,
+        1
+      ],
+      "score_a": [
+        3.318327301120046,
+        3.3502564368919407
+      ],
+      "score_b": [
+        3.416895321517153,
+        3.4157758839170245
+      ],
+      "tokenizer_a": "length_matched_control",
+      "tokenizer_b": "molwarp_v2"
+    },
+    {
+      "condition_a": "512",
+      "condition_b": "1024",
+      "rank_a": [
+        4,
+        3
+      ],
+      "rank_b": [
+        3,
+        4
+      ],
+      "score_a": [
+        3.594577550220505,
+        3.4992843409560814
+      ],
+      "score_b": [
+        3.722132682528136,
+        3.8025163026596043
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "512",
+      "condition_b": "1024",
+      "rank_a": [
+        6,
+        8
+      ],
+      "rank_b": [
+        7,
+        6
+      ],
+      "score_a": [
+        3.796631829416324,
+        3.847492427349497
+      ],
+      "score_b": [
+        3.915547886550144,
+        3.9048999386539873
+      ],
+      "tokenizer_a": "smirk_gpe",
+      "tokenizer_b": "spe"
+    }
+  ],
+  "rank_swap_pairs_by_lr": [
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        3
+      ],
+      "rank_b": [
+        3,
+        1
+      ],
+      "score_a": [
+        4.826769022347392,
+        5.510183251811976
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.6570411464713732
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "length_matched_control"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        4
+      ],
+      "rank_b": [
+        3,
+        2
+      ],
+      "score_a": [
+        4.826769022347392,
+        5.878171776845508
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.7964847758093705
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        1
+      ],
+      "rank_b": [
+        3,
+        4
+      ],
+      "score_a": [
+        4.826769022347392,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        8,
+        9
+      ],
+      "rank_b": [
+        8,
+        7
+      ],
+      "score_a": [
+        10.078240191760445,
+        10.714024130918462
+      ],
+      "score_b": [
+        4.463237538473242,
+        4.279008650432942
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        8,
+        7
+      ],
+      "rank_b": [
+        8,
+        9
+      ],
+      "score_a": [
+        10.078240191760445,
+        9.722202157124018
+      ],
+      "score_b": [
+        4.463237538473242,
+        4.475135856323882
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        3,
+        1
+      ],
+      "rank_b": [
+        1,
+        4
+      ],
+      "score_a": [
+        5.510183251811976,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.6570411464713732,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "length_matched_control",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        5,
+        6
+      ],
+      "rank_b": [
+        6,
+        5
+      ],
+      "score_a": [
+        6.205723719939371,
+        7.849738892089262
+      ],
+      "score_b": [
+        4.242467378696595,
+        4.060370083566811
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        4,
+        1
+      ],
+      "rank_b": [
+        2,
+        4
+      ],
+      "score_a": [
+        5.878171776845508,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.7964847758093705,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "molwarp_v2",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.001",
+      "rank_a": [
+        9,
+        7
+      ],
+      "rank_b": [
+        7,
+        9
+      ],
+      "score_a": [
+        10.714024130918462,
+        9.722202157124018
+      ],
+      "score_b": [
+        4.279008650432942,
+        4.475135856323882
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        3
+      ],
+      "rank_b": [
+        5,
+        1
+      ],
+      "score_a": [
+        4.826769022347392,
+        5.510183251811976
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.318327301120046
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "length_matched_control"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        5
+      ],
+      "rank_b": [
+        5,
+        4
+      ],
+      "score_a": [
+        4.826769022347392,
+        6.205723719939371
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.594577550220505
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v1"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        4
+      ],
+      "rank_b": [
+        5,
+        2
+      ],
+      "score_a": [
+        4.826769022347392,
+        5.878171776845508
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.3502564368919407
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        9
+      ],
+      "rank_b": [
+        5,
+        3
+      ],
+      "score_a": [
+        4.826769022347392,
+        10.714024130918462
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        1
+      ],
+      "rank_b": [
+        5,
+        8
+      ],
+      "score_a": [
+        4.826769022347392,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.847492427349497
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        9
+      ],
+      "rank_b": [
+        7,
+        3
+      ],
+      "score_a": [
+        10.078240191760445,
+        10.714024130918462
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        7
+      ],
+      "rank_b": [
+        7,
+        10
+      ],
+      "score_a": [
+        10.078240191760445,
+        9.722202157124018
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        1
+      ],
+      "rank_b": [
+        7,
+        8
+      ],
+      "score_a": [
+        10.078240191760445,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.847492427349497
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        10,
+        7
+      ],
+      "rank_b": [
+        9,
+        10
+      ],
+      "score_a": [
+        11.643075683641639,
+        9.722202157124018
+      ],
+      "score_b": [
+        3.956223466305798,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "canonical",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        3,
+        1
+      ],
+      "rank_b": [
+        1,
+        8
+      ],
+      "score_a": [
+        5.510183251811976,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.318327301120046,
+        3.847492427349497
+      ],
+      "tokenizer_a": "length_matched_control",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        5,
+        9
+      ],
+      "rank_b": [
+        4,
+        3
+      ],
+      "score_a": [
+        6.205723719939371,
+        10.714024130918462
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        5,
+        1
+      ],
+      "rank_b": [
+        4,
+        8
+      ],
+      "score_a": [
+        6.205723719939371,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        4,
+        1
+      ],
+      "rank_b": [
+        2,
+        8
+      ],
+      "score_a": [
+        5.878171776845508,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.3502564368919407,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v2",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        7
+      ],
+      "rank_b": [
+        3,
+        10
+      ],
+      "score_a": [
+        10.714024130918462,
+        9.722202157124018
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        6
+      ],
+      "rank_b": [
+        3,
+        6
+      ],
+      "score_a": [
+        10.714024130918462,
+        7.849738892089262
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.796631829416324
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        1
+      ],
+      "rank_b": [
+        3,
+        8
+      ],
+      "score_a": [
+        10.714024130918462,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0001",
+      "condition_b": "0.003",
+      "rank_a": [
+        6,
+        1
+      ],
+      "rank_b": [
+        6,
+        8
+      ],
+      "score_a": [
+        7.849738892089262,
+        4.5778673853954714
+      ],
+      "score_b": [
+        3.796631829416324,
+        3.847492427349497
+      ],
+      "tokenizer_a": "smirk_gpe",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        3
+      ],
+      "rank_b": [
+        3,
+        1
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.653678241781522
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.6570411464713732
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "length_matched_control"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        4
+      ],
+      "rank_b": [
+        3,
+        2
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.996713641624867
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.7964847758093705
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        2,
+        1
+      ],
+      "rank_b": [
+        3,
+        4
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.9488101803684126,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        8,
+        9
+      ],
+      "rank_b": [
+        8,
+        7
+      ],
+      "score_a": [
+        7.241719953318445,
+        7.668647054638998
+      ],
+      "score_b": [
+        4.463237538473242,
+        4.279008650432942
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        8,
+        7
+      ],
+      "rank_b": [
+        8,
+        9
+      ],
+      "score_a": [
+        7.241719953318445,
+        7.057302930289575
+      ],
+      "score_b": [
+        4.463237538473242,
+        4.475135856323882
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        3,
+        1
+      ],
+      "rank_b": [
+        1,
+        4
+      ],
+      "score_a": [
+        4.653678241781522,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.6570411464713732,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "length_matched_control",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        5,
+        6
+      ],
+      "rank_b": [
+        6,
+        5
+      ],
+      "score_a": [
+        5.41892727386189,
+        6.496232199365957
+      ],
+      "score_b": [
+        4.242467378696595,
+        4.060370083566811
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        4,
+        1
+      ],
+      "rank_b": [
+        2,
+        4
+      ],
+      "score_a": [
+        4.996713641624867,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.7964847758093705,
+        3.9526718457829673
+      ],
+      "tokenizer_a": "molwarp_v2",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.001",
+      "rank_a": [
+        9,
+        7
+      ],
+      "rank_b": [
+        7,
+        9
+      ],
+      "score_a": [
+        7.668647054638998,
+        7.057302930289575
+      ],
+      "score_b": [
+        4.279008650432942,
+        4.475135856323882
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        3
+      ],
+      "rank_b": [
+        5,
+        1
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.653678241781522
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.318327301120046
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "length_matched_control"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        5
+      ],
+      "rank_b": [
+        5,
+        4
+      ],
+      "score_a": [
+        4.4404670952514795,
+        5.41892727386189
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.594577550220505
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v1"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        4
+      ],
+      "rank_b": [
+        5,
+        2
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.996713641624867
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.3502564368919407
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        9
+      ],
+      "rank_b": [
+        5,
+        3
+      ],
+      "score_a": [
+        4.4404670952514795,
+        7.668647054638998
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        2,
+        1
+      ],
+      "rank_b": [
+        5,
+        8
+      ],
+      "score_a": [
+        4.4404670952514795,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.847492427349497
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        9
+      ],
+      "rank_b": [
+        7,
+        3
+      ],
+      "score_a": [
+        7.241719953318445,
+        7.668647054638998
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        7
+      ],
+      "rank_b": [
+        7,
+        10
+      ],
+      "score_a": [
+        7.241719953318445,
+        7.057302930289575
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        1
+      ],
+      "rank_b": [
+        7,
+        8
+      ],
+      "score_a": [
+        7.241719953318445,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.847492427349497
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        10,
+        7
+      ],
+      "rank_b": [
+        9,
+        10
+      ],
+      "score_a": [
+        8.844879738423252,
+        7.057302930289575
+      ],
+      "score_b": [
+        3.956223466305798,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "canonical",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        3,
+        1
+      ],
+      "rank_b": [
+        1,
+        8
+      ],
+      "score_a": [
+        4.653678241781522,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.318327301120046,
+        3.847492427349497
+      ],
+      "tokenizer_a": "length_matched_control",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        5,
+        9
+      ],
+      "rank_b": [
+        4,
+        3
+      ],
+      "score_a": [
+        5.41892727386189,
+        7.668647054638998
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        5,
+        1
+      ],
+      "rank_b": [
+        4,
+        8
+      ],
+      "score_a": [
+        5.41892727386189,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        4,
+        1
+      ],
+      "rank_b": [
+        2,
+        8
+      ],
+      "score_a": [
+        4.996713641624867,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.3502564368919407,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v2",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        7
+      ],
+      "rank_b": [
+        3,
+        10
+      ],
+      "score_a": [
+        7.668647054638998,
+        7.057302930289575
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        6
+      ],
+      "rank_b": [
+        3,
+        6
+      ],
+      "score_a": [
+        7.668647054638998,
+        6.496232199365957
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.796631829416324
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        9,
+        1
+      ],
+      "rank_b": [
+        3,
+        8
+      ],
+      "score_a": [
+        7.668647054638998,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.0003",
+      "condition_b": "0.003",
+      "rank_a": [
+        6,
+        1
+      ],
+      "rank_b": [
+        6,
+        8
+      ],
+      "score_a": [
+        6.496232199365957,
+        4.345956502505653
+      ],
+      "score_b": [
+        3.796631829416324,
+        3.847492427349497
+      ],
+      "tokenizer_a": "smirk_gpe",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        3,
+        6
+      ],
+      "rank_b": [
+        5,
+        4
+      ],
+      "score_a": [
+        3.9488101803684126,
+        4.242467378696595
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.594577550220505
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v1"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        3,
+        7
+      ],
+      "rank_b": [
+        5,
+        3
+      ],
+      "score_a": [
+        3.9488101803684126,
+        4.279008650432942
+      ],
+      "score_b": [
+        3.792588357767518,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "ape",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        8,
+        4
+      ],
+      "rank_b": [
+        7,
+        8
+      ],
+      "score_a": [
+        4.463237538473242,
+        3.9526718457829673
+      ],
+      "score_b": [
+        3.8139559270003875,
+        3.847492427349497
+      ],
+      "tokenizer_a": "atom_in_smiles",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        10,
+        9
+      ],
+      "rank_b": [
+        9,
+        10
+      ],
+      "score_a": [
+        5.053770451831161,
+        4.475135856323882
+      ],
+      "score_b": [
+        3.956223466305798,
+        3.9979656916581163
+      ],
+      "tokenizer_a": "canonical",
+      "tokenizer_b": "selfies"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        6,
+        7
+      ],
+      "rank_b": [
+        4,
+        3
+      ],
+      "score_a": [
+        4.242467378696595,
+        4.279008650432942
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.4992843409560814
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "molwarp_v2_glyph"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        6,
+        5
+      ],
+      "rank_b": [
+        4,
+        6
+      ],
+      "score_a": [
+        4.242467378696595,
+        4.060370083566811
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.796631829416324
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        6,
+        4
+      ],
+      "rank_b": [
+        4,
+        8
+      ],
+      "score_a": [
+        4.242467378696595,
+        3.9526718457829673
+      ],
+      "score_b": [
+        3.594577550220505,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v1",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        7,
+        5
+      ],
+      "rank_b": [
+        3,
+        6
+      ],
+      "score_a": [
+        4.279008650432942,
+        4.060370083566811
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.796631829416324
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "smirk_gpe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        7,
+        4
+      ],
+      "rank_b": [
+        3,
+        8
+      ],
+      "score_a": [
+        4.279008650432942,
+        3.9526718457829673
+      ],
+      "score_b": [
+        3.4992843409560814,
+        3.847492427349497
+      ],
+      "tokenizer_a": "molwarp_v2_glyph",
+      "tokenizer_b": "spe"
+    },
+    {
+      "condition_a": "0.001",
+      "condition_b": "0.003",
+      "rank_a": [
+        5,
+        4
+      ],
+      "rank_b": [
+        6,
+        8
+      ],
+      "score_a": [
+        4.060370083566811,
+        3.9526718457829673
+      ],
+      "score_b": [
+        3.796631829416324,
+        3.847492427349497
+      ],
+      "tokenizer_a": "smirk_gpe",
+      "tokenizer_b": "spe"
+    }
+  ],
+  "rankings_by_batch_tokens": {
+    "1024": {
+      "order": [
+        "molwarp_v2",
+        "length_matched_control",
+        "molwarp_v1",
+        "molwarp_v2_glyph",
+        "ape",
+        "spe",
+        "smirk_gpe",
+        "canonical",
+        "atom_in_smiles",
+        "selfies",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 5,
+        "atom_in_smiles": 9,
+        "canonical": 8,
+        "length_matched_control": 2,
+        "molwarp_v1": 3,
+        "molwarp_v2": 1,
+        "molwarp_v2_glyph": 4,
+        "safe": 11,
+        "selfies": 10,
+        "smirk_gpe": 7,
+        "spe": 6
+      },
+      "scores": {
+        "ape": 3.902716815622497,
+        "atom_in_smiles": 4.030433068582451,
+        "canonical": 3.970026749395082,
+        "length_matched_control": 3.416895321517153,
+        "molwarp_v1": 3.722132682528136,
+        "molwarp_v2": 3.4157758839170245,
+        "molwarp_v2_glyph": 3.8025163026596043,
+        "safe": 4.946904401634606,
+        "selfies": 4.291875819109386,
+        "smirk_gpe": 3.915547886550144,
+        "spe": 3.9048999386539873
+      }
+    },
+    "512": {
+      "order": [
+        "length_matched_control",
+        "molwarp_v2",
+        "molwarp_v2_glyph",
+        "molwarp_v1",
+        "ape",
+        "smirk_gpe",
+        "atom_in_smiles",
+        "spe",
+        "canonical",
+        "selfies",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 5,
+        "atom_in_smiles": 7,
+        "canonical": 9,
+        "length_matched_control": 1,
+        "molwarp_v1": 4,
+        "molwarp_v2": 2,
+        "molwarp_v2_glyph": 3,
+        "safe": 11,
+        "selfies": 10,
+        "smirk_gpe": 6,
+        "spe": 8
+      },
+      "scores": {
+        "ape": 3.792588357767518,
+        "atom_in_smiles": 3.8139559270003875,
+        "canonical": 3.956223466305798,
+        "length_matched_control": 3.318327301120046,
+        "molwarp_v1": 3.594577550220505,
+        "molwarp_v2": 3.3502564368919407,
+        "molwarp_v2_glyph": 3.4992843409560814,
+        "safe": 4.936381461099433,
+        "selfies": 3.9979656916581163,
+        "smirk_gpe": 3.796631829416324,
+        "spe": 3.847492427349497
+      }
+    }
+  },
+  "rankings_by_lr": {
+    "0.0001": {
+      "order": [
+        "spe",
+        "ape",
+        "length_matched_control",
+        "molwarp_v2",
+        "molwarp_v1",
+        "smirk_gpe",
+        "selfies",
+        "atom_in_smiles",
+        "molwarp_v2_glyph",
+        "canonical",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 2,
+        "atom_in_smiles": 8,
+        "canonical": 10,
+        "length_matched_control": 3,
+        "molwarp_v1": 5,
+        "molwarp_v2": 4,
+        "molwarp_v2_glyph": 9,
+        "safe": 11,
+        "selfies": 7,
+        "smirk_gpe": 6,
+        "spe": 1
+      },
+      "scores": {
+        "ape": 4.826769022347392,
+        "atom_in_smiles": 10.078240191760445,
+        "canonical": 11.643075683641639,
+        "length_matched_control": 5.510183251811976,
+        "molwarp_v1": 6.205723719939371,
+        "molwarp_v2": 5.878171776845508,
+        "molwarp_v2_glyph": 10.714024130918462,
+        "safe": 14.922042950578309,
+        "selfies": 9.722202157124018,
+        "smirk_gpe": 7.849738892089262,
+        "spe": 4.5778673853954714
+      }
+    },
+    "0.0003": {
+      "order": [
+        "spe",
+        "ape",
+        "length_matched_control",
+        "molwarp_v2",
+        "molwarp_v1",
+        "smirk_gpe",
+        "selfies",
+        "atom_in_smiles",
+        "molwarp_v2_glyph",
+        "canonical",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 2,
+        "atom_in_smiles": 8,
+        "canonical": 10,
+        "length_matched_control": 3,
+        "molwarp_v1": 5,
+        "molwarp_v2": 4,
+        "molwarp_v2_glyph": 9,
+        "safe": 11,
+        "selfies": 7,
+        "smirk_gpe": 6,
+        "spe": 1
+      },
+      "scores": {
+        "ape": 4.4404670952514795,
+        "atom_in_smiles": 7.241719953318445,
+        "canonical": 8.844879738423252,
+        "length_matched_control": 4.653678241781522,
+        "molwarp_v1": 5.41892727386189,
+        "molwarp_v2": 4.996713641624867,
+        "molwarp_v2_glyph": 7.668647054638998,
+        "safe": 12.179379162749692,
+        "selfies": 7.057302930289575,
+        "smirk_gpe": 6.496232199365957,
+        "spe": 4.345956502505653
+      }
+    },
+    "0.001": {
+      "order": [
+        "length_matched_control",
+        "molwarp_v2",
+        "ape",
+        "spe",
+        "smirk_gpe",
+        "molwarp_v1",
+        "molwarp_v2_glyph",
+        "atom_in_smiles",
+        "selfies",
+        "canonical",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 3,
+        "atom_in_smiles": 8,
+        "canonical": 10,
+        "length_matched_control": 1,
+        "molwarp_v1": 6,
+        "molwarp_v2": 2,
+        "molwarp_v2_glyph": 7,
+        "safe": 11,
+        "selfies": 9,
+        "smirk_gpe": 5,
+        "spe": 4
+      },
+      "scores": {
+        "ape": 3.9488101803684126,
+        "atom_in_smiles": 4.463237538473242,
+        "canonical": 5.053770451831161,
+        "length_matched_control": 3.6570411464713732,
+        "molwarp_v1": 4.242467378696595,
+        "molwarp_v2": 3.7964847758093705,
+        "molwarp_v2_glyph": 4.279008650432942,
+        "safe": 7.6809650966779355,
+        "selfies": 4.475135856323882,
+        "smirk_gpe": 4.060370083566811,
+        "spe": 3.9526718457829673
+      }
+    },
+    "0.003": {
+      "order": [
+        "length_matched_control",
+        "molwarp_v2",
+        "molwarp_v2_glyph",
+        "molwarp_v1",
+        "ape",
+        "smirk_gpe",
+        "atom_in_smiles",
+        "spe",
+        "canonical",
+        "selfies",
+        "safe"
+      ],
+      "ranks": {
+        "ape": 5,
+        "atom_in_smiles": 7,
+        "canonical": 9,
+        "length_matched_control": 1,
+        "molwarp_v1": 4,
+        "molwarp_v2": 2,
+        "molwarp_v2_glyph": 3,
+        "safe": 11,
+        "selfies": 10,
+        "smirk_gpe": 6,
+        "spe": 8
+      },
+      "scores": {
+        "ape": 3.792588357767518,
+        "atom_in_smiles": 3.8139559270003875,
+        "canonical": 3.956223466305798,
+        "length_matched_control": 3.318327301120046,
+        "molwarp_v1": 3.594577550220505,
+        "molwarp_v2": 3.3502564368919407,
+        "molwarp_v2_glyph": 3.4992843409560814,
+        "safe": 4.936381461099433,
+        "selfies": 3.9979656916581163,
+        "smirk_gpe": 3.796631829416324,
+        "spe": 3.847492427349497
+      }
+    }
+  }
+}
