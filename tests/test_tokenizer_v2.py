@@ -37,9 +37,12 @@ from molwarp.baselines import (  # noqa: E402
 )
 from molwarp.opensmiles import BASE_GLYPHS, _lex_glyphs  # noqa: E402
 from molwarp.tokenizer_v2 import (  # noqa: E402
+    _BASE_BRACKET_TOKENS,
     MolWarpV2GlyphTokenizer,
     MolWarpV2Tokenizer,
+    count_heavy_atoms_in_token,
     decode_lifo_ring_glyphs,
+    encode_atomic_lifo_glyphs,
     encode_lifo_ring_glyphs,
 )
 
@@ -99,6 +102,11 @@ TORTURE = [
     "[2H]O[2H]",
     "[2H]C([2H])([2H])O",
     "c1cc[nH]c1",
+    # exotic / unseen bracketed atoms (must fall back to split glyphs, 0 UNK)
+    "[13C@H]",
+    "[13C@H](N)O",
+    "[Pt+2]",
+    "[Pt+2].[Cl-].[Cl-]",
     # aromatic heterocycles / polycycles
     "c1ccncc1",
     "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
@@ -221,12 +229,17 @@ def test_hf_interface(tokenizers):
     assert isinstance(vocab, dict)
     assert tokenizer.vocab_size == len(vocab)
     assert all(token in vocab for token in tokens)
-    # Fixed universal glyph vocabulary size sanity.
+    # Fixed universal glyph vocabulary size sanity (base glyphs + ring specials
+    # + [UNK] + pre-registered atomic bracket glyphs).
     glyph_vocab = tokenizers["glyph"].get_vocab()
-    assert len(BASE_GLYPHS) + 34 == tokenizers["glyph"].vocab_size
+    assert (
+        len(BASE_GLYPHS) + 34 + len(_BASE_BRACKET_TOKENS)
+        == tokenizers["glyph"].vocab_size
+    )
     assert "<RO>" in glyph_vocab
     assert "<RC:0>" in glyph_vocab and "<RC:31>" in glyph_vocab
     assert "[UNK]" in glyph_vocab
+    assert "[C@H]" in glyph_vocab
 
 
 def test_mdl_alternative_and_max_atoms_ablation():
@@ -246,6 +259,112 @@ def test_mdl_alternative_and_max_atoms_ablation():
             tokens = tokenizer.encode(smiles)
             assert "[UNK]" not in tokens
             assert _canonical(tokenizer.decode(tokens)) == _canonical(smiles)
+
+
+def test_atomic_bracket_glyphs_and_unseen_fallback():
+    # A pre-registered bracket atom collapses to one atomic token.
+    assert "[nH]" in encode_atomic_lifo_glyphs("c1cc[nH]c1")
+    # The backwards-compatible default still decomposes brackets into glyphs.
+    assert "[nH]" not in encode_lifo_ring_glyphs("c1cc[nH]c1")
+    # Unseen/exotic bracket atoms fall back to individual char glyphs.
+    exotic = encode_atomic_lifo_glyphs("[13C@H]")
+    assert "[" in exotic and "]" in exotic
+    assert not any(
+        token.startswith("[") and token.endswith("]") for token in exotic
+    )
+
+    # Both atomic and split bracket tokens decode to the same molecule.
+    for smiles in ["c1cc[nH]c1", "[13C@H]", "[Pt+2]", "[13C@H](N)O"]:
+        atomic = decode_lifo_ring_glyphs(encode_atomic_lifo_glyphs(smiles))
+        split = decode_lifo_ring_glyphs(encode_lifo_ring_glyphs(smiles))
+        assert _canonical(atomic) == _canonical(smiles), smiles
+        assert _canonical(split) == _canonical(smiles), smiles
+
+    # Decoder handles atomic and split bracket tokens with an exact string
+    # round-trip (including merged-subword forms).
+    assert decode_lifo_ring_glyphs(["[C@H]", "(", "N", ")"]) == "[C@H](N)"
+    assert decode_lifo_ring_glyphs(["[", "C", "@", "H", "]"]) == "[C@H]"
+    assert decode_lifo_ring_glyphs(["[C@H]", "[C@@H]"]) == "[C@H][C@@H]"
+
+
+def test_glyph_atomic_brackets_preserve_chemistry():
+    glyph = MolWarpV2GlyphTokenizer()
+    probes = [
+        "C[C@@H](N)C(=O)O",
+        "C/C=C/C",
+        "[NH4+]",
+        "CC(=O)[O-]",
+        "[13CH4]",
+        "[2H]O[2H]",
+        "c1cc[nH]c1",
+    ]
+    for smiles in probes:
+        tokens = glyph.encode(smiles)
+        assert "[UNK]" not in tokens, (smiles, tokens)
+        decoded = glyph.decode(tokens)
+        assert _canonical(decoded) == _canonical(smiles), (smiles, decoded)
+        assert _inchikey(decoded) == _inchikey(smiles), (smiles, decoded)
+
+
+def test_theorem5_anti_collapse_invariant(tokenizers):
+    import numpy as np
+    from rdkit import Chem
+
+    from molwarp.measure_v2 import molwarp_distortion_W_v2
+
+    tokenizer = tokenizers["bpe"]
+    assert tokenizer.max_heavy_atoms_per_token == 2
+    for smiles in TORTURE:
+        tokens = tokenizer.encode(smiles)
+        assert "[UNK]" not in tokens, (smiles, tokens)
+        for token in tokens:
+            assert count_heavy_atoms_in_token(token) <= 2, (smiles, token, tokens)
+        mol = Chem.MolFromSmiles(smiles)
+        n = mol.GetNumHeavyAtoms()
+        result = molwarp_distortion_W_v2(
+            mol, tokens, r_bar_all=np.zeros((n, n)), n_confs=1
+        )
+        assert result["psi_collapse"] == 0.0, (smiles, tokens, result)
+        assert result["m_max"] <= 2.0, (smiles, tokens, result["m_max"])
+
+
+def test_glyph_tokenizer_zero_collapse_and_single_atom_tokens(tokenizers):
+    import numpy as np
+    from rdkit import Chem
+
+    from molwarp.measure_v2 import molwarp_distortion_W_v2
+
+    glyph = tokenizers["glyph"]
+    for smiles in TORTURE:
+        tokens = glyph.encode(smiles)
+        for token in tokens:
+            assert count_heavy_atoms_in_token(token) <= 1, (smiles, token, tokens)
+        mol = Chem.MolFromSmiles(smiles)
+        n = mol.GetNumHeavyAtoms()
+        result = molwarp_distortion_W_v2(
+            mol, tokens, r_bar_all=np.zeros((n, n)), n_confs=1
+        )
+        assert result["m_max"] <= 1.0, (smiles, tokens, result["m_max"])
+        assert result["psi_collapse"] == 0.0, (smiles, tokens, result)
+
+
+def test_corpus_frequent_brackets_are_promoted_train_only():
+    frequent = MolWarpV2Tokenizer(corpus=["[NH4+]", "[NH4+]", "CCO"])
+    assert "[NH4+]" in frequent._known_brackets
+    assert encode_lifo_ring_glyphs(
+        "[NH4+]",
+        atomic_brackets=True,
+        known_brackets=frequent._known_brackets,
+    ) == ["[NH4+]"]
+
+    rare = MolWarpV2Tokenizer(corpus=["[NH4+]", "CCO"])
+    assert "[NH4+]" not in rare._known_brackets
+    assert encode_lifo_ring_glyphs(
+        "[NH4+]",
+        atomic_brackets=True,
+        known_brackets=rare._known_brackets,
+    ) != ["[NH4+]"]
+    assert "[UNK]" not in rare.encode("[NH4+]")
 
 
 def test_zero_leakage_train_only_fitting(monkeypatch):

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .opensmiles import (
@@ -48,7 +49,9 @@ from .opensmiles import (
 __all__ = [
     "MolWarpV2GlyphTokenizer",
     "MolWarpV2Tokenizer",
+    "count_heavy_atoms_in_token",
     "decode_lifo_ring_glyphs",
+    "encode_atomic_lifo_glyphs",
     "encode_lifo_ring_glyphs",
 ]
 
@@ -69,6 +72,84 @@ _RING_BOND_GLYPHS = frozenset({"-", "=", "#", "$", ":", "/", "\\"})
 _RC_TOKEN_RE = re.compile(r"<RC:(\d+)>")
 _RC_FULL_RE = re.compile(r"<RC:(\d+)>$")
 
+# Standard organic/drug-like bracketed atoms pre-registered as atomic glyphs.
+# These collapse to a *single* token when ``atomic_brackets=True``; any exotic
+# bracket outside this set deterministically falls back to its individual
+# OpenSMILES glyphs so the vocabulary stays closed with 0% ``[UNK]``.
+_BASE_BRACKET_TOKENS: Tuple[str, ...] = (
+    "[C@H]",
+    "[C@@H]",
+    "[C@]",
+    "[C@@]",
+    "[nH]",
+    "[O-]",
+    "[N+]",
+    "[NH+]",
+    "[NH2+]",
+    "[NH3+]",
+    "[n+]",
+    "[nH+]",
+    "[S+]",
+    "[S-]",
+    "[S@]",
+    "[S@@]",
+    "[P+]",
+    "[B-]",
+    "[CH]",
+    "[CH2]",
+    "[CH3]",
+    "[NH]",
+    "[NH2]",
+    "[OH]",
+    "[SH]",
+    "[Si]",
+    "[SiH]",
+    "[Se]",
+    "[se]",
+    "[cH-]",
+    "[N-]",
+    "[o+]",
+    "[s+]",
+    "[I+]",
+    "[Br-]",
+    "[Cl-]",
+    "[F-]",
+    "[Na+]",
+    "[K+]",
+    "[Ca+2]",
+    "[Mg+2]",
+    "[Zn+2]",
+    "[Fe+2]",
+    "[Fe+3]",
+    "[H]",
+)
+_BASE_BRACKET_SET: frozenset[str] = frozenset(_BASE_BRACKET_TOKENS)
+
+_BRACKET_ATOM_RE = re.compile(r"\[[^\]]+\]")
+_ATOMIC_BRACKET_FULL_RE = re.compile(r"^\[[^\[\]]+\]$")
+_RING_TAG_RE = re.compile(r"<RO>|<RC:\d+>")
+_PURE_H_BRACKET_RE = re.compile(r"^\[(?:\d*)H[+-]?\d*\]$")
+_HEAVY_ATOM_TOKEN_RE = re.compile(r"\[[^\]]+\]|Cl|Br|[BCNOPSFIbcnops]")
+
+
+def count_heavy_atoms_in_token(token: str) -> int:
+    """Exact heavy-atom count of a (possibly merged) glyph token.
+
+    Ring-stack control tags (``<RO>``/``<RC:k>``) span zero atoms and are
+    stripped first.  Pure hydrogen brackets (``[H]``, ``[2H]``, ``[H+]`` ...)
+    are ignored; every other bracket atom counts as exactly one heavy atom, as
+    do ``Cl``/``Br`` and the single-letter OpenSMILES heavy-atom glyphs.
+    """
+
+    stripped = _RING_TAG_RE.sub("", token)
+    total = 0
+    for match in _HEAVY_ATOM_TOKEN_RE.finditer(stripped):
+        atom = match.group()
+        if atom.startswith("[") and _PURE_H_BRACKET_RE.match(atom):
+            continue
+        total += 1
+    return total
+
 # Subword expansion regex: special glyphs first (so a merged ``C<RC:0>`` never
 # splits ``<RC:0>``), then every atomic OpenSMILES base glyph longest-first,
 # then a single-character fallback.
@@ -80,25 +161,13 @@ _SUBWORD_SPLIT_RE = re.compile(
 )
 
 # Atom counter used by the optional ``max_atoms_per_token`` ablation cap.
-_ATOM_TOKEN_RE = re.compile(
-    r"<RO>|<RC:\d+>|\[[^\]]*\]|Br|Cl|se|as|te|[BCNOPSFIbcnops]"
-)
+_ATOM_TOKEN_RE = _HEAVY_ATOM_TOKEN_RE
 
 
 def _token_atom_count(token: str) -> int:
-    """Heavy-atom count of a (possibly merged) glyph token.
+    """Backward-compatible alias for :func:`count_heavy_atoms_in_token`."""
 
-    Ring-stack control glyphs ``<RO>``/``<RC:k>`` span zero atoms; everything
-    else is counted with the same OpenSMILES atom regex used by the frozen
-    production tokenizer.
-    """
-
-    count = 0
-    for match in _ATOM_TOKEN_RE.finditer(token):
-        if match.group().startswith("<R"):
-            continue
-        count += 1
-    return count
+    return count_heavy_atoms_in_token(token)
 
 
 def _format_ring_label(number: int) -> str:
@@ -136,7 +205,12 @@ def _parse_ring_label(glyphs: Sequence[str], index: int) -> Tuple[str, int]:
     return "".join(digits), index + 3
 
 
-def encode_lifo_ring_glyphs(smiles: str) -> List[str]:
+def encode_lifo_ring_glyphs(
+    smiles: str,
+    *,
+    atomic_brackets: bool = False,
+    known_brackets: Optional[Sequence[str]] = None,
+) -> List[str]:
     """Rewrite ring-closure digits as canonical LIFO ``<RO>``/``<RC:k>`` glyphs.
 
     The transform operates on the OpenSMILES glyph stream, so digits that are
@@ -147,6 +221,11 @@ def encode_lifo_ring_glyphs(smiles: str) -> List[str]:
     stack (then popped), so out-of-order closures such as
     ``C1CC2CCC1CC2`` are represented faithfully.
 
+    When ``atomic_brackets=True`` every bracketed atom whose exact spelling is
+    in ``known_brackets`` collapses into one atomic token.  Any unseen/exotic
+    bracket falls back to its individual OpenSMILES glyphs, preserving a
+    strictly zero-UNK, fully bijective encoding.
+
     The transform is fully bijective at the graph level: labels are discarded
     but the open/close pairing is preserved by the depth indices.  If an exotic
     molecule ever opened more than ``_MAX_RC_DEPTH + 1`` rings simultaneously,
@@ -154,6 +233,14 @@ def encode_lifo_ring_glyphs(smiles: str) -> List[str]:
     """
 
     glyphs = _lex_glyphs(smiles)
+    if atomic_brackets:
+        known = (
+            _BASE_BRACKET_SET
+            if known_brackets is None
+            else frozenset(known_brackets)
+        )
+    else:
+        known = frozenset()
     out: List[str] = []
     stack: List[str] = []
     open_labels: set = set()
@@ -163,6 +250,16 @@ def encode_lifo_ring_glyphs(smiles: str) -> List[str]:
     n = len(glyphs)
     while i < n:
         glyph = glyphs[i]
+        if not in_bracket and glyph == "[" and known:
+            close = i + 1
+            while close < n and glyphs[close] != "]":
+                close += 1
+            if close < n:
+                bracket = "".join(glyphs[i:close + 1])
+                if bracket in known:
+                    out.append(bracket)
+                    i = close + 1
+                    continue
         if glyph == "[":
             in_bracket = True
             out.append(glyph)
@@ -202,6 +299,28 @@ def encode_lifo_ring_glyphs(smiles: str) -> List[str]:
     return out
 
 
+def encode_atomic_lifo_glyphs(
+    smiles: str, known_brackets: Optional[Sequence[str]] = None
+) -> List[str]:
+    """LIFO Ring-Stack transform with atomic bracket glyphs enabled."""
+
+    return encode_lifo_ring_glyphs(
+        smiles, atomic_brackets=True, known_brackets=known_brackets
+    )
+
+
+def _frequent_corpus_brackets(
+    training: Sequence[str], min_freq: int = 2
+) -> set:
+    """Train-only bracket atoms occurring at least ``min_freq`` times."""
+
+    counts: Counter = Counter()
+    for smiles in training:
+        for bracket in _BRACKET_ATOM_RE.findall(str(smiles)):
+            counts[bracket] += 1
+    return {bracket for bracket, count in counts.items() if count >= min_freq}
+
+
 def _expand_subwords(tokens: Sequence[str]) -> List[str]:
     """Flatten possibly-merged subword tokens back into atomic glyphs."""
 
@@ -211,6 +330,7 @@ def _expand_subwords(tokens: Sequence[str]) -> List[str]:
             token in _SPECIAL_TOKEN_SET
             or token in BASE_GLYPH_SET
             or _RC_FULL_RE.match(token)
+            or _ATOMIC_BRACKET_FULL_RE.match(token)
         ):
             glyphs.append(token)
         else:
@@ -287,26 +407,40 @@ class MolWarpV2GlyphTokenizer(_V2Mixin, BaseMolWarpTokenizer):
     """Zero-compression pure LIFO Ring-Stack glyph tokenizer.
 
     Fixed universal vocabulary: the 165 OpenSMILES base glyphs, ``<RO>``,
-    ``<RC:0>``..``<RC:31>`` and ``[UNK]``.  Input is canonicalized first, then
-    transformed with :func:`encode_lifo_ring_glyphs`, guaranteeing exact
-    input-atom-order invariance, 0% ``[UNK]`` and 100% bijection.
+    ``<RC:0>``..``<RC:31>``, ``[UNK]`` and the pre-registered atomic bracket
+    glyphs.  With ``atomic_brackets=True`` (default) standard bracketed atoms
+    such as ``[C@H]``/``[nH]`` collapse to a single token; exotic brackets fall
+    back to individual glyphs.  Input is canonicalized first, then transformed
+    with :func:`encode_lifo_ring_glyphs`, guaranteeing exact input-atom-order
+    invariance, 0% ``[UNK]`` and 100% bijection.
     """
 
     name = "molwarp_v2_glyph"
 
-    def __init__(self) -> None:
+    def __init__(self, atomic_brackets: bool = True) -> None:
         super().__init__()
+        self.atomic_brackets = bool(atomic_brackets)
+        self._known_brackets = _BASE_BRACKET_SET
         for token in _SPECIAL_TOKENS:
+            self._add_token(token)
+        for token in _BASE_BRACKET_TOKENS:
             self._add_token(token)
         self._add_token(self.unk_token)
         self._closed = True
 
+    def _encode_glyphs(self, smiles: str) -> List[str]:
+        return encode_lifo_ring_glyphs(
+            smiles,
+            atomic_brackets=self.atomic_brackets,
+            known_brackets=self._known_brackets,
+        )
+
     def _lex(self, smiles: str) -> List[str]:
-        return encode_lifo_ring_glyphs(smiles)
+        return self._encode_glyphs(smiles)
 
     def encode(self, mol_or_smiles: MolLike) -> List[str]:
         smiles = canonical_smiles(mol_or_smiles, canonical=True)
-        tokens = encode_lifo_ring_glyphs(smiles)
+        tokens = self._encode_glyphs(smiles)
         if not _same_molecule(smiles, decode_lifo_ring_glyphs(tokens)):
             tokens = _lex_glyphs(smiles)
         return self._finalize_tokens(tokens)
@@ -318,12 +452,14 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
     ``mode="bpe"`` (default) learns frequency merges over LIFO-transformed glyph
     sequences with a fast inverted-index incremental BPE trainer; ``mode="mdl"``
     learns a Unigram-MDL vocabulary with Viterbi EM.  Both modes keep every
-    atomic glyph (including multi-character elements and ring control glyphs) as
-    indivisible units, so no ``Cl -> C`` splitting can occur.
+    atomic glyph (including multi-character elements, atomic bracketed atoms and
+    ring control glyphs) as indivisible units, so no ``Cl -> C`` splitting can
+    occur.
 
-    ``max_atoms_per_token`` optionally caps merged subword spans for ablations
-    (``None`` is the unconstrained rate-distortion optimum).  ``corpus`` is the
-    sole training source: when omitted the built-in default corpus is used (for
+    ``max_heavy_atoms_per_token`` (default ``2``, matching Theorem 5's
+    ``psi_collapse == 0 <=> m_max <= 2``) caps merged subword spans; ``None``
+    restores the unconstrained rate-distortion optimum.  ``corpus`` is the sole
+    training source: when omitted the built-in default corpus is used (for
     zero-argument ``get_tokenizer("molwarp_v2")``); when supplied, fitting is
     strictly train-only (zero leakage).
     """
@@ -332,10 +468,14 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
 
     def __init__(
         self,
-        vocab_limit: int = 512,
+        vocab_limit: Optional[int] = None,
         corpus: Optional[Sequence[str]] = None,
         mode: str = "bpe",
         max_atoms_per_token: Optional[int] = None,
+        max_heavy_atoms_per_token: Optional[int] = 2,
+        max_merges: Optional[int] = 128,
+        vocab_size: int = 384,
+        atomic_brackets: bool = True,
         name: str = "molwarp_v2",
     ) -> None:
         super().__init__()
@@ -343,9 +483,21 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
         self.mode = str(mode).strip().lower()
         if self.mode not in ("bpe", "mdl"):
             raise ValueError(f"mode must be 'bpe' or 'mdl', got {mode!r}")
-        self.vocab_limit = max(int(vocab_limit), len(BASE_GLYPHS) + len(_SPECIAL_TOKENS) + 1)
-        self.max_atoms_per_token = (
-            None if max_atoms_per_token is None else int(max_atoms_per_token)
+        if vocab_limit is not None:
+            vocab_size = int(vocab_limit)
+        if max_atoms_per_token is not None:
+            max_heavy_atoms_per_token = int(max_atoms_per_token)
+        self.max_heavy_atoms_per_token = (
+            None
+            if max_heavy_atoms_per_token is None
+            else int(max_heavy_atoms_per_token)
+        )
+        # Backwards-compatible alias for the pre-v2.1 ablation argument.
+        self.max_atoms_per_token = self.max_heavy_atoms_per_token
+        self.max_merges = None if max_merges is None else int(max_merges)
+        self.atomic_brackets = bool(atomic_brackets)
+        self.vocab_cap = max(
+            int(vocab_size), len(BASE_GLYPHS) + len(_SPECIAL_TOKENS) + 1
         )
         self._closed = True
         for token in _SPECIAL_TOKENS:
@@ -359,6 +511,14 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
         else:
             training = [str(smiles) for smiles in corpus if smiles]
 
+        known_brackets = set(_BASE_BRACKET_TOKENS)
+        known_brackets |= _frequent_corpus_brackets(training)
+        self._known_brackets = frozenset(known_brackets)
+        for token in sorted(self._known_brackets):
+            self._add_token(token)
+
+        self.vocab_cap = max(self.vocab_cap, len(self._tokens))
+        self.vocab_limit = self.vocab_cap
         self._merges: Dict[Tuple[str, str], int] = {}
         self._mdl_logprob: Dict[str, float] = {}
         self._mdl_max_len = 1
@@ -368,9 +528,12 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
             self._train_mdl(training)
 
     # -- shared bytes-to-glyphs ------------------------------------------------
-    @staticmethod
-    def _encode_glyphs(smiles: str) -> List[str]:
-        return encode_lifo_ring_glyphs(smiles)
+    def _encode_glyphs(self, smiles: str) -> List[str]:
+        return encode_lifo_ring_glyphs(
+            smiles,
+            atomic_brackets=self.atomic_brackets,
+            known_brackets=self._known_brackets,
+        )
 
     def _glyph_lex(self, smiles: str) -> List[str]:
         """Canonicalize then LIFO-transform (used for train-only corpus fitting).
@@ -387,9 +550,14 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
 
     # -- BPE ------------------------------------------------------------------
     def _merge_allowed(self, pair: Tuple[str, str], new_token: str) -> bool:
-        if self.max_atoms_per_token is None:
+        cap = self.max_heavy_atoms_per_token
+        if cap is None:
             return True
-        return _token_atom_count(new_token) <= self.max_atoms_per_token
+        return (
+            count_heavy_atoms_in_token(pair[0])
+            + count_heavy_atoms_in_token(pair[1])
+            <= cap
+        )
 
     def _merge_score(
         self, pair: Tuple[str, str], new_token: str, count: int
@@ -401,11 +569,17 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
 
         The trainer is imported lazily to avoid a module-level import cycle with
         :mod:`molwarp.baselines` (which registers these tokenizers).  It is
-        duck-typed against the small interface implemented here.
+        duck-typed against the small interface implemented here.  The effective
+        vocabulary limit enforces both ``vocab_size`` and ``max_merges``.
         """
 
         from .baselines import _BPETokenizer
 
+        base_count = len(self._tokens)
+        limit = max(self.vocab_cap, base_count)
+        if self.max_merges is not None:
+            limit = min(limit, base_count + max(0, self.max_merges))
+        self.vocab_limit = limit
         return _BPETokenizer._train_bpe(self, training)
 
     def _apply_bpe(self, glyphs: Sequence[str]) -> List[str]:
@@ -428,9 +602,9 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
     def _train_mdl(self, training: Sequence[str]) -> None:
         sequences = [self._glyph_lex(smiles) for smiles in training if smiles]
         sequences = [sequence for sequence in sequences if sequence]
-        base_tokens: List[str] = list(BASE_GLYPHS) + list(_SPECIAL_TOKENS) + [self.unk_token]
+        base_tokens: List[str] = list(self._tokens)
         base_set = set(base_tokens)
-        budget = max(self.vocab_limit, len(base_set))
+        budget = max(self.vocab_cap, len(base_set))
 
         # Enumerate contiguous glyph n-grams (multi-character glyphs stay atomic).
         candidate_counts: Dict[str, List[int]] = {}
@@ -448,8 +622,9 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
                     if token in base_set:
                         continue
                     if (
-                        self.max_atoms_per_token is not None
-                        and _token_atom_count(token) > self.max_atoms_per_token
+                        self.max_heavy_atoms_per_token is not None
+                        and count_heavy_atoms_in_token(token)
+                        > self.max_heavy_atoms_per_token
                     ):
                         break
                     record = candidate_counts.get(token)
@@ -467,6 +642,8 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
             ),
         )
         slots = max(budget - len(base_set), 0)
+        if self.max_merges is not None:
+            slots = min(slots, max(0, self.max_merges))
         kept = [
             token for token, record in ranked[:slots] if record[0] >= 2
         ][:slots]
@@ -541,7 +718,7 @@ class MolWarpV2Tokenizer(_V2Mixin, BaseMolWarpTokenizer):
         smiles = canonical_smiles(mol_or_smiles, canonical=True)
         tokens = self._lex(smiles)
         if not _same_molecule(smiles, decode_lifo_ring_glyphs(tokens)):
-            tokens = encode_lifo_ring_glyphs(smiles)
+            tokens = self._encode_glyphs(smiles)
             if not _same_molecule(smiles, decode_lifo_ring_glyphs(tokens)):
                 tokens = _lex_glyphs(smiles)
         return self._finalize_tokens(tokens)

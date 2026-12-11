@@ -47,7 +47,7 @@ from .measure import (
 )
 from .tokenizer_v2 import (
     _SPECIAL_TOKEN_SET as _LIFO_SPECIAL_TOKEN_SET,
-    _token_atom_count,
+    count_heavy_atoms_in_token,
     decode_lifo_ring_glyphs,
 )
 
@@ -111,7 +111,7 @@ def _lifo_atom_token_indices(tokens: Sequence[str]) -> list[int]:
     for token_index, token in enumerate(tokens):
         if token == "" or token in specials:
             continue
-        count = _token_atom_count(token)
+        count = count_heavy_atoms_in_token(token)
         atom_tokens.extend([token_index] * int(count))
     return atom_tokens
 
