@@ -1,172 +1,52 @@
-# `molwarp` Progress & RTX 4050 GPU Training Handoff (`HANDOFF.md`)
+# `molwarp` Scientific Status & Google Colab One-Shot Handoff (`HANDOFF.md`)
 
-**Repo:** `https://github.com/1ens0r/molwarp` (`main`)  
-**Status:** Acts I, II, and III **COMPLETE, VERIFIED, AND MERGED TO `main`** — ready for RTX 4050 6 GB GPU training (`10M`/`30M`).  
-**Verification Gate (CPU Audit Host, `cuda=False`):**
-- `uv run --no-sync pytest -q tests/` -> **`655 passed in 32.20s`** (0 failures, 0 skipped)
-- `lean formal/MolWarpMetric.lean formal/V2CausalMemory.lean` (Lean `v4.36.0`) -> **exit `0`**, 16 constructive V2 theorems, **zero `sorryAx`**, **zero `Classical.choice`**
-- `uv run --no-sync python experiments/download_datasets.py --verify-only` -> **`verified 18 files; locked=5; leakage=0`**
-- `uv run --no-sync python experiments/preflight_check.py` -> **`PASS (14 checks)`**
-- Frozen v1 files (`src/molwarp/measure.py`, `src/molwarp/tokenizer.py`, `formal/MolWarpMetric.lean`, `formal/lean-toolchain`, `tests/invariants/`) -> **`0` bytes modified**
-
-> **NON-NEGOTIABLE GUARDRAILS:**
-> 1. Always run Python via **`uv run --no-sync ...`** on the GPU box so your CUDA PyTorch wheel is never overwritten.
-> 2. **NEVER read, tune on, or evaluate on `data/locked_test/`** until all hyperparameters are frozen on GPU and the repository is tagged for final camera-ready evaluation.
-> 3. **NEVER mutate frozen v1 baselines** (`src/molwarp/measure.py`, `src/molwarp/tokenizer.py`, `formal/MolWarpMetric.lean`).
+**Repo:** `https://github.com/1ens0r/molwarp` (`research/rigorous-v3`)  
+**Status:** Local CPU Stages 0–4 **COMPLETE AND VERIFIED** — ready for the single, pre-registered, one-shot Google Colab GPU run (`notebooks/molwarp_oneshot.ipynb` + `experiments/manifest.json`).  
+**Non-Negotiable Guardrails:**
+1. Frozen v1 files (`src/molwarp/measure.py`, `src/molwarp/tokenizer.py`, `formal/MolWarpMetric.lean`, `formal/lean-toolchain`), `tests/invariants/`, and `data/locked_test/` are **0 bytes modified**.
+2. **NEVER** read, tune on, or evaluate on `data/locked_test/` or `data/processed/moleculenet/*/test_locked.parquet` until all validation runs complete and the repo is tagged (`--mode locked_test_final --confirm-frozen-tag`, single-shot lockfile enforced).
+3. All numbers below are generated deterministically from raw JSON/CSV result files; literature numbers (Table A in `docs/SOTA_AND_NOVELTY.md`) are strictly separated from protocol-matched reproductions (Table B).
 
 ---
 
-## 1. Where We Are (Acts I–III Summary)
+## 1. Verified Audit & Stage-by-Stage Ledger (Including Negative Results)
 
-### Act I — Forensic Audit & Falsification of v1 (`docs/PRE_RUN_AUDIT.md`)
-- Rebuilt leak-free eV-calibrated datasets (`qm9` scaffold + standard, `qm9_c7h10o2`, `zinc250k`, `macrocycles`; zero InChIKey and zero Bemis-Murcko scaffold overlap) and archived pre-fix runs in `experiments/results_archive_prefix/`.
-- Fixed every harness confound: excluded sparse `nn.Embedding` lookup from FLOPs (`src/molwarp/flops.py`), enforced vocab-invariant Transformer block init (`src/molwarp/models/transformer.py`), turned `--iso-flops` wall-clock preemption into a hard `RuntimeError`, added `--batch-tokens` gradient accumulation and zero-leakage train-only fitting (`spe`, `ape`, `smirk_gpe`), and verified full determinism.
-- **Falsified frozen v1 (`experiments/results/phase2/`):**
-  - Frozen `MolWarpTokenizer` v1 fails bijection on `9/2,000` ZINC250k (`0.9955`) and `14/2,000` Macrocycles (`0.9930`) via `Cl -> C[UNK]` splitting.
-  - Frozen $\mathcal{W}^*$ v1 correlates `+0.965` (Pearson) / `+0.989` (Spearman) with fertility, has negative/zero partial Spearman controlling for `fertility + seq_len` (`-0.220` Wave-1, `-0.091` fresh Phase 4), and `+120.4%` of v1's LM gain came from compression while its ordering *hurt* (`-19.2%`).
+### Prior Rounds (Verified Constraints — Corrected from Earlier Inflated Summaries)
+- **Frozen $W^*$ (v1, `src/molwarp/measure.py`):** Correlated `+0.965` with fertility, failed syntax-inflation and unit-scale invariance, achieved negative partial Spearman controlling `fertility + seq_len` (`-0.220` Wave-1, `-0.091` Phase 4, `-0.332` Stage 1 clean), and frozen `MolWarpTokenizer` v1 failed bijection on `9/2,000` ZINC250k and `14/2,000` Macrocycles (`Cl -> C[UNK]`).
+- **Heuristic $W_{\text{v2}}$ (v2, `src/molwarp/measure_v2.py`):** **FAILED KC3** across all three panels in `experiments/results/phase4/phase4_metric_validity.md` (negative leave-one-tokenizer-out $R^2 = -0.486$ on fresh Phase 4 runs, `-0.720` on Wave-1), relied on hardcoded grammar-specific ring penalties violating vocabulary-relabeling invariance, and confounded `molwarp_v2_glyph` with atomic bracket tokens.
+- **Earlier v2 Pilots:** Used 1 seed on `tiny` (`~100k` params, `~200–380` steps), omitted DeepSMILES and true Ucak Atom-in-SMILES, lacked vocab-size sweeps for BPE baselines, and exhibited LR rank flips (Kendall $\tau$ down to `-0.1636` on QM9).
 
-### Act II — First-Principles Math, Lean 4 Formalization & `MolWarpV2.1` (`docs/MATH_AUTOPSY_AND_REDESIGN.md`)
-- **Invented `MolWarpV2.1` (`src/molwarp/tokenizer_v2.py`, `src/molwarp/measure_v2.py`):**
-  1. **LIFO Ring-Stack Transducer (`<RO>` / `<RC:k>`):** Replaces arbitrary absolute SMILES ring digits (`1..9, %10+`) with canonical push `<RO>` and LIFO stack-depth pop `<RC:k>`, eliminating ring-opening register entropy and $R$-way motif aliasing.
-  2. **Atomic Bracket Glyphs (`m_max = 1`) + Deterministic Char Fallback:** Treats bracketed heavy atoms (`[C@H]`, `[nH]`, `[O-]`, etc.) as single atomic units while decomposing unseen exotic brackets to char glyphs (`0.000%` UNK, `100.000%` bijection).
-  3. **Theorem-5 Anti-Collapse Cap (`max_heavy_atoms_per_token = 2`, `max_merges = 128`):** Enforces $\Psi_{\text{collapse}} \equiv 0$ by construction (`formal/V2CausalMemory.lean` Theorem `psiCollapse_eq_zero_iff`).
-- **Verified Phase 4 Kill-Tests (`experiments/results/phase4/`):**
-  - **KC4 Bijection & Stereo:** **`6,000/6,000` (`100.000%`)** exact InChIKey match & `0.000%` UNK for `molwarp_v2` and `molwarp_v2_glyph` across QM9, ZINC250k, and Macrocycles.
-  - **KC2 Counterexamples:** **`9/9 PASS`** (exact `0.00e+00` drift on syntax inflation and $\text{\AA}\to\text{nm}$ rescaling).
-  - **KC3 Metric Validity (`n=33` fresh LM runs, controlling for `fertility + seq_len`):** Pillar C `M_info = +0.479 [+0.176, +0.715]` and `C_ring = +0.469 [+0.158, +0.722]` (dataset-controlled `+0.419 [+0.133, +0.744]`) are strictly $> 0$, vs frozen $W^*$ `-0.091 [-0.441, +0.237]`.
-  - **KC1 Fertility Orthogonality:** Pooled **PASS** (`Pearson = -0.6305`, `Spearman = -0.5778`, vs $W^*$ `+0.8926` FAIL); per-dataset ZINC250k (`-0.749`) / Macrocycles (`-0.745`) slightly cross `-0.70` negatively due to $\Psi_{\text{collapse}}$ penalizing over-compressed canonical-order baselines.
+### Rigorous v3 Rebuild (Branch `research/rigorous-v3`)
 
-### Act III — Fair Tuning, Rank-Flip Discovery & Pre-Registered Plan (`docs/PRERUN_PLAN.md`)
-- **264-Run CPU `tiny` Phase 5 Pilot (`experiments/results/hparam_search/`):**
-  - **Severe LR & Batch-Tokens Rank Flips on 3/3 Datasets:** `rank_flip_lr=True` and `rank_flip_bt=True` across QM9 ($\tau(\text{1e-4},\text{3e-3}) = -0.1636$, `123` swaps), ZINC250k ($\tau = +0.3818$, `62` swaps), and Macrocycles ($\tau = +0.6000$, `39` swaps). Single-LR comparisons are invalid.
-  - **Fair-Tuned Pilot Leaderboards (`1e11` FLOPs, train-carved Bemis-Murcko splits):**
-    - **Macrocycles:** **`#1 molwarp_v2` `2.7325`** vs `#2 length_matched_control` `3.0093` (`-0.277`), `#3 spe` `3.4107`, `#4 molwarp_v1` `3.4304`, `#10 canonical` `4.2959`.
-    - **QM9:** `#1 atom_in_smiles` `3.3088`, **`#2 molwarp_v2` `3.3100`** (tied within `0.0012`; beats `length_matched_control` `3.5850` by `-0.275`, `canonical` `3.5749`, `molwarp_v1` `3.9575` by `-0.648`).
-    - **ZINC250k:** `#1 length_matched_control` `3.3161` (`V=257`), **`#2 molwarp_v2` `3.3437`** (`V=378`, beats ALL published SOTA: `molwarp_v1` `3.5946`, `smirk_gpe` `3.7835`, `ape` `3.7879`, `atom_in_smiles` `3.8068`, `spe` `3.8316`, `canonical` `3.9562`, `selfies` `3.9967`, `safe` `4.9364`), `#3 molwarp_v2_glyph` `3.4993` (beats fertility-matched `atom_in_smiles` `3.8068` by `-0.308`). At `1.5e11` FLOPs (`phase4_lm_killtest`), `molwarp_v2` (`3.3874`) beats `length_matched_control` (`3.4214`) as well.
-
----
-
-## 2. RTX 4050 6 GB GPU Operator Runbook (Exact Next Steps)
-
-### Step 0 — Pull `main`, Verify CUDA & Datasets (2–5 min)
-
-**Linux / WSL2:**
-```bash
-git checkout main
-git pull --ff-only origin main
-uv run --no-sync python -c "import torch, molwarp; print('torch:', torch.__version__, 'cuda:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
-uv run --no-sync python experiments/download_datasets.py --verify-only
-# If data/processed/ does not exist yet on this GPU box, build it once:
-# uv run --no-sync python experiments/download_datasets.py
-uv run --no-sync python experiments/preflight_check.py
-```
-
-**Windows PowerShell:**
-```powershell
-git checkout main
-git pull --ff-only origin main
-uv run --no-sync python -c "import torch, molwarp; print('torch:', torch.__version__, 'cuda:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
-uv run --no-sync python experiments/download_datasets.py --verify-only
-# If data/processed/ does not exist yet on this GPU box, build it once:
-# uv run --no-sync python experiments/download_datasets.py
-uv run --no-sync python experiments/preflight_check.py
-```
-
-Expected: `cuda: True NVIDIA GeForce RTX 4050 ...`, `[download_datasets] verified 18 files; locked=5; leakage=0`, `[preflight] PASS (14 checks)`.
+1. **Stage 0 — Literature, SOTA Separation & Gate 0 (`docs/SOTA_AND_NOVELTY.md`):**
+   - Cataloged 21 prior-art tokenization/serialization/foundation-LM families through 2026; strictly separated Table A (literature-reported MOSES, GuacaMol, MoleculeNet, QM9) from Table B (protocol-matched reproductions).
+   - **Gate 0:** Passed causal working-memory + excess-entropy theory, LIFO ring-stack vs. DeepSMILES (requiring direct DeepSMILES baselines and unconfounded 2×2 ablations), and theory-guided subword merging (requiring full vocab sweeps for all BPE baselines). Dropped pure graph reordering and standalone atomic brackets as novelty claims.
+2. **Stage 1 — First-Principles Theory & Gate 1 (`docs/THEORY.md`, `src/molwarp/measure_v3.py`, `src/molwarp/baselines_v3.py`):**
+   - Derived two zero-fitted-parameter, dimensionless (bits/heavy-atom) functionals: Level 1 Structural Causal Working Memory ($\mathcal{M}_{\text{mem}}, \mathcal{M}_{\text{cut}}$ with pathwidth/cutwidth/MinLA sandwich bounds) and Level 2 Atom-Horizon Causal Serialization Complexity ($\mathcal{S}_w$, exact Witten-Bell atom-step backoff, proven relabeling/unit/asymptotic-syntax invariance and Shannon-Rissanen decomposition).
+   - **Initial Gate 1 Run (`S_2`, `experiments/results/stage1_v3/`): FAIL** (`LOTO solo R^2 = -0.012`, LODO `1/3`), traced to (a) `qm9/val.parquet` being scaffold-sorted with 99% acyclic head rows (`0.01` rings/mol vs `1.64` in tail) and (b) $w=2$ scaffold-prefix overfitting under Bemis-Murcko shift.
+   - **Selection-Split Redesign to 1-Bond Horizon $\mathcal{S}_1$ (`experiments/results/stage1_v3_clean/`): PASS (6/6 criteria)** across `22` tokenizers × `3` datasets × `3` seeds (`198` iso-FLOPs runs, `0.00000` val UNK):
+     - Raw Spearman `+0.882`; tokenizer-clustered partial Spearman controlling `fertility + seq_len` = **`+0.796 [0.464, 0.895]`** (dataset-controlled **`+0.696 [0.366, 0.858]`**); 22-fold LOTO $R^2$ = **`+0.708`** solo / **`+0.782`** with controls (`+0.397` over controls alone); positive LODO on ZINC250k (`R^2=+0.446, rho=+0.772`) and Macrocycles (`R^2=+0.409, rho=+0.842`), while QM9 LODO $R^2$ remains `-2.602` due to QM9's different intrinsic entropy intercept $R^*(G)$.
+     - Level 1 `M_mem` alone does not predict across shared-order tokenizers (`partial = -0.146`) and is strictly a structural ordering diagnostic.
+3. **Stage 2 — `MolWarpV3Tokenizer`, 266k Bijection Audit & 10-Seed CPU Pilot (`src/molwarp/tokenizer_v3.py`, `experiments/results/stage2_v3/`):**
+   - Derived `MolWarpV3Tokenizer` from Theorems 2 & 5: canonical DFS + bijective LIFO ring-stack (`<RO>/<RC:k>`) + atomic brackets with OpenSMILES fallback + zero-constant **Mutual-Information (`C * PMI`) glyph-safe merging**.
+   - **266k Bijection Audit (`bijection_100k_report.json`):** Caught and guarded RDKit `2026.09.3`'s period-2 non-idempotent canonicalization bug on 26 bridged QM9 cages; achieved **`266,511 / 266,511` (`100.0000%`)** exact InChIKey bijection and **`0` UNK** across QM9 (`112,745`), ZINC250k (`124,777`), and Macrocycles (`28,989`).
+   - **Selection-Split Fair Tuning (`stage2_selection_frozen.json`, `555` runs, never touching `val.parquet`):** Swept $V \in \{256..4096\}$ for ALL 9 learned-vocab families + 6-point `(lr, batch_tokens)` grid for ALL 22 arms on `1.23M` body params; selected `molwarp_v3_mi_uncap` strictly on the selection split.
+   - **10-Seed `1.23M`-Param CPU Pilot (`stage2_pilot_report.md`, `990` runs): Gate 2 PASS (`3/3` datasets):**
+     - **Iso-FLOPs (`6.0e11`, 10 seeds):** `molwarp_v3_mi_uncap` beat the single best-tuned external baseline on all 3 datasets:
+       - QM9: `3.6827 ± 0.0423` vs `bpe_canon_length_matched` `4.0664 ± 0.0507` (`+0.3838 bpa`, `+8.22` seed-std, Holm $p = 3.68\times 10^{-8}$)
+       - ZINC250k: `2.7314 ± 0.0242` vs `spe` `2.9804 ± 0.0661` (`+0.2490 bpa`, `+5.00` seed-std, Holm $p = 1.04\times 10^{-5}$; beats vocab+length-matched `bpe_canon` `3.2186` by `+0.4872 bpa`)
+       - Macrocycles: `2.5747 ± 0.0100` vs `bpe_canon` `3.0480 ± 0.0609` (`+0.4733 bpa`, `+10.85` seed-std, Holm $p = 6.28\times 10^{-9}$; beats vocab-matched `bpe_canon` `3.1149` by `+0.5402 bpa`)
+     - **Unconfounded 2×2 Ablation (0 merges, identical fertility):** Pure LIFO (`lifo_pure` vs `canonical`) improves by `-0.553` (QM9), `-0.430` (ZINC250k), and `-0.449` (Macrocycles) bpa; `lifo_atomic` vs `smiles_regex` improves by `-0.484`, `-0.378`, and `-0.434` bpa. DeepSMILES (`rings`, `full`, `bpe`) trails LIFO on all 3 datasets.
+     - **Iso-Data (`4,000` mols, 10 seeds):** All LIFO arms beat every non-LIFO arm on all 3 datasets (`lifo_pure`/`lifo_atomic` lead raw iso-data accuracy; `molwarp_v3_mi_uncap` beats every non-LIFO baseline using `2×`–`5×` fewer FLOPs).
+     - **Power Analysis (90% power, Holm $\alpha=0.05/10$):** Fixes Colab one-shot primary seed count at **`6` seeds**.
 
 ---
 
-### Step 1 — GPU Phase 5 Fair Coarse-to-Fine Tuning & Freeze (`10m @ 1e13` FLOPs, ~2–3 hours)
+## 2. Exact Google Colab One-Shot Execution Steps
 
-Runs the identical coarse-to-fine grid across all 11 tokenizers on **train-carved Bemis-Murcko splits only** (never touches `val.parquet` or `locked_test/`), logs LR/batch-tokens rank flips, and freezes GPU hyperparameters in `experiments/frozen_hparams.json`.
-
-**Linux / WSL2:**
-```bash
-uv run --no-sync python experiments/phase5_hparam_search.py \
-  --dataset zinc250k --preset 10m --device cuda --iso-flops 1e13 \
-  --batch-tokens-grid 1024,2048 --micro-batch-size 16 \
-  --max-train-mols 50000 --max-val-mols 2000 --fit-train-limit 50000 --seed 42 \
-  --out-dir experiments/results/hparam_search_10m_gpu \
-  --frozen-out experiments/frozen_hparams.json
-
-uv run --no-sync python experiments/phase5_hparam_search.py \
-  --dataset macrocycles --preset 10m --device cuda --iso-flops 1e13 \
-  --batch-tokens-grid 1024,2048 --micro-batch-size 16 \
-  --max-train-mols 20000 --max-val-mols 2000 --fit-train-limit 20000 --seed 42 \
-  --out-dir experiments/results/hparam_search_10m_gpu \
-  --frozen-out experiments/results/hparam_search_10m_gpu/frozen_hparams_macrocycles.json
-```
-
-**Windows PowerShell:**
-```powershell
-uv run --no-sync python experiments/phase5_hparam_search.py `
-  --dataset zinc250k --preset 10m --device cuda --iso-flops 1e13 `
-  --batch-tokens-grid 1024,2048 --micro-batch-size 16 `
-  --max-train-mols 50000 --max-val-mols 2000 --fit-train-limit 50000 --seed 42 `
-  --out-dir experiments/results/hparam_search_10m_gpu `
-  --frozen-out experiments/frozen_hparams.json
-
-uv run --no-sync python experiments/phase5_hparam_search.py `
-  --dataset macrocycles --preset 10m --device cuda --iso-flops 1e13 `
-  --batch-tokens-grid 1024,2048 --micro-batch-size 16 `
-  --max-train-mols 20000 --max-val-mols 2000 --fit-train-limit 20000 --seed 42 `
-  --out-dir experiments/results/hparam_search_10m_gpu `
-  --frozen-out experiments/results/hparam_search_10m_gpu/frozen_hparams_macrocycles.json
-```
-
----
-
-### Step 2 — GPU Phase 4 Head-to-Head Kill-Test (`10m @ 1e13` FLOPs, ~25–35 min)
-
-Pits `molwarp_v2`, `molwarp_v2_glyph`, `molwarp_v1`, `canonical`, `length_matched_control`, `atom_in_smiles`, `selfies`, `safe`, `smirk_gpe`, `spe`, and `ape` head-to-head across QM9, ZINC250k, and Macrocycles at `10M` scale.
-
-```bash
-uv run --no-sync python experiments/phase4_v2_killtests.py \
-  --mode lm_killtest --datasets qm9,zinc250k,macrocycles \
-  --preset 10m --device cuda --iso-flops 1e13 --batch-tokens 2048 \
-  --micro-batch-size 16 --max-train-mols 50000 --max-val-mols 2000 \
-  --fit-train-limit 50000 --seed 42 \
-  --out-dir experiments/results/phase4_10m_gpu
-```
-*(In PowerShell, replace `\` line continuations with `` ` ``.)*
-
----
-
-### Step 3 — Full Pre-Registered Big-Run Campaign (`docs/PRERUN_PLAN.md`)
-Follow the highest-information-first schedule in [`docs/PRERUN_PLAN.md`](docs/PRERUN_PLAN.md) (Section 7.3 full 61–90h matrix or Section 7.4 reduced 24h fallback matrix):
-1. **Tier 1 (`10M`, 5 seeds, dual iso-FLOPs `1e14` + iso-data):** ZINC250k (+ 10k MOSES/GuacaMol/FCD/PoseBusters), Macrocycles OOD, QM9.
-2. **Tier 2 (`10M`, 5 seeds):** QM9 12-target eV MAE (scaffold + standard + `C7H10O2`, intensive vs extensive) & 6 MoleculeNet scaffold splits (`BBBP`, `BACE`, `ClinTox`, `ESOL`, `FreeSolv`, `Lipophilicity`).
-3. **Tier 3 (`30M @ 3e14`, 3 seeds + RoPE/ALiBi/NoPE probes):** Scale verification and attention-to-`<RO>` mechanistic diagnosis.
-4. **Stage 4 (Single-Shot Locked Test):** Evaluate final frozen checkpoints **once** on `data/locked_test/` after tagging the repo.
-
-**VRAM / Thermal Safeguards (RTX 4050 6 GB):**
-- If you hit OOM at `10m`, lower `--micro-batch-size` from `16` to `8` (keep `--batch-tokens` fixed so optimizer steps and gradient-noise scale stay identical!).
-- At `30m`, use `--micro-batch-size 8` (or `4`) with BF16 autocast and keep GPU temp `< 82 C`.
-
----
-
-### Step 4 — Push GPU Results Back to GitHub
-After Step 1 & Step 2 finish, commit and push the raw CSV/JSON/MD logs (never commit `data/` parquets or large `.pt` checkpoints):
-```bash
-git add experiments/frozen_hparams.json experiments/results/hparam_search_10m_gpu/ experiments/results/phase4_10m_gpu/
-git commit -m "results(gpu-10m): add RTX 4050 Phase 5 frozen hparams and Phase 4 10M kill-tests"
-git push origin main
-```
-
----
-
-## 3. Key File Index & Open Maintainer Action
-
-| File | Purpose |
-|---|---|
-| [`docs/PRE_RUN_AUDIT.md`](docs/PRE_RUN_AUDIT.md) | Act I forensic harness/leakage audit and dataset SHA-256 ledger |
-| [`docs/MATH_AUTOPSY_AND_REDESIGN.md`](docs/MATH_AUTOPSY_AND_REDESIGN.md) | Act II full proofs, 3 pillars, LIFO ring-stack theorems, `v2.0 -> v2.1` post-mortem, Phase 4 kill-criteria ledger |
-| [`docs/PRERUN_PLAN.md`](docs/PRERUN_PLAN.md) | Act III pre-registered `10M`/`30M` big-run plan, Holm-Bonferroni criteria, hostile reviewer stress-test, RTX 4050 compute & 24h fallback plan |
-| [`formal/V2CausalMemory.lean`](formal/V2CausalMemory.lean) | 16 constructive Lean 4.36.0 theorems (0 `sorryAx`, 0 `Classical.choice`) |
-| [`src/molwarp/tokenizer_v2.py`](src/molwarp/tokenizer_v2.py) | `MolWarpV2Tokenizer` & `MolWarpV2GlyphTokenizer` (`v2.1`, LIFO + atomic brackets + $m_{\max} \le 2$) |
-| [`src/molwarp/measure_v2.py`](src/molwarp/measure_v2.py) | $\mathcal{W}_{\text{v2}}$ + 3-pillar evaluator & LIFO-aware atom-to-token aligner |
-| [`experiments/phase5_hparam_search.py`](experiments/phase5_hparam_search.py) | Fair coarse-to-fine hparam search + LR/batch-tokens rank-flip detector + `frozen_hparams.json` stamper |
-| [`experiments/phase4_v2_killtests.py`](experiments/phase4_v2_killtests.py) | 6,000-mol CPU benchmark + 9 adversarial counterexamples + 3-dataset LM kill-test + LOTO/partial-correlation validity |
-| [`experiments/frozen_hparams.json`](experiments/frozen_hparams.json) | Stamped CPU `tiny` pilot frozen hparams (to be replaced by Step 1 GPU `10m @ 1e13` freeze) |
-
-- **Open Human Maintainer Action:** Commit the proposed `tests/invariants/test_v2_invariants.py` (agents are forbidden from writing to `tests/invariants/` directly).
+1. Open [`notebooks/molwarp_oneshot.ipynb`](notebooks/molwarp_oneshot.ipynb) in Google Colab (select **A100 40 GB** for full `410`-run Tier 1 matrix `~8.7 h`, **L4 24 GB** for 2 resumed sessions `~17.5 h`, or **T4 16 GB** with `RUN_MODE='fallback_t4'` for the `135`-run priority subset `~7.8 h`).
+2. Run **Cell 1** (mount Google Drive, set `BUDGET_HOURS` and `RUN_MODE`) and **Cell 2** (clone repo, install deps, verify dataset SHA-256 hashes & zero leakage).
+3. Run **Cell 3 (Gate 3 — Mandatory 5-Minute Smoke Test):** Executes 10 steps of every arm in `experiments/manifest.json` and writes `GATE3_SMOKE_SUMMARY.json`. Automatically halts (`exit code 2`) if any arm fails or projected wall-clock hours exceed `BUDGET_HOURS`.
+4. Run **Cell 4** (`scripts/colab_oneshot.py --mode full` or `fallback_t4`). If Colab disconnects, simply re-run Cell 4—completed `run_id`s are skipped and any in-progress run resumes from `checkpoint_latest.pt` on Drive with exact RNG/dataloader state.
+5. Run **Cell 5** (`scripts/generate_paper_tables.py --colab-dir <DRIVE_OUT_DIR>`) to generate Table B deterministically.
+6. After tagging the final frozen commit, uncomment and run **Cell 6** (`--mode locked_test_final --confirm-frozen-tag`) **exactly once**.
