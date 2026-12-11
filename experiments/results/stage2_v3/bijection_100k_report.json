@@ -1,0 +1,48 @@
+{
+  "git_hash": "244322285157ec15d128ef74c285486b4e6b2383",
+  "wall_sec": 36.6,
+  "benchmarks": {
+    "qm9": {
+      "n_total": 112745,
+      "n_exact_smi": 112745,
+      "n_exact_inchi": 112745,
+      "n_unk": 0,
+      "n_chiral": 84472,
+      "n_ez": 1232,
+      "n_charged": 24275,
+      "n_isotope": 0,
+      "bijection_rate_inchi": 1.0,
+      "bijection_rate_smiles": 1.0,
+      "unk_rate": 0.0,
+      "vocab_size": 384
+    },
+    "zinc250k": {
+      "n_total": 124777,
+      "n_exact_smi": 124777,
+      "n_exact_inchi": 124777,
+      "n_unk": 0,
+      "n_chiral": 74310,
+      "n_ez": 8475,
+      "n_charged": 52532,
+      "n_isotope": 0,
+      "bijection_rate_inchi": 1.0,
+      "bijection_rate_smiles": 1.0,
+      "unk_rate": 0.0,
+      "vocab_size": 384
+    },
+    "macrocycles": {
+      "n_total": 28989,
+      "n_exact_smi": 28989,
+      "n_exact_inchi": 28989,
+      "n_unk": 0,
+      "n_chiral": 16602,
+      "n_ez": 3793,
+      "n_charged": 12197,
+      "n_isotope": 0,
+      "bijection_rate_inchi": 1.0,
+      "bijection_rate_smiles": 1.0,
+      "unk_rate": 0.0,
+      "vocab_size": 384
+    }
+  }
+}
