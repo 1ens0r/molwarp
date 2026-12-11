@@ -470,7 +470,7 @@ def build_report(runs_df: pd.DataFrame, frozen_cfg: Dict[str, Any], out_dir: Pat
         f"- **Gate 2 Verdict:** **`{gate2_verdict}`** (`{n_beats_2std}/3` datasets > 2 seed-std over best-tuned baseline; any loss > 1 seed-std: `{any_loss_1std}`)",
         f"- **Power Analysis (90% power, Holm alpha=0.05/10):** Recommended Colab one-shot seed count = **`{recommended_colab_seeds}` seeds**",
         "",
-        "## Gate 2 Head-to-Head vs. Best-Tuned External Baseline (Iso-FLOPs 1.0e12, 10 Seeds)",
+        "## Gate 2 Head-to-Head vs. Best-Tuned External Baseline (Iso-FLOPs, 10 Seeds)",
         "",
         "| Dataset | Candidate (`val_bp_atom`) | Best-Tuned Baseline (`val_bp_atom`) | Gain (bpa) | Seed-Std Margin | Paired Cohen d_z | Holm p_adj | Min Seeds (90% pwr) | Gate 2 |",
         "|---|---|---|---:|---:|---:|---:|---:|---|",
