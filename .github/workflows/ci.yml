@@ -101,3 +101,70 @@ jobs:
                   sys.exit(f"unexpected custom axioms: {sorted(unexpected)}")
           print("Lean axiom audit OK: 11 theorems, zero sorryAx, zero custom axioms")
           PY
+      - name: Verify V2CausalMemory.lean
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          lean V2CausalMemory.lean
+      - name: Verify V2 zero sorryAx / zero Classical.choice
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          cp V2CausalMemory.lean VerifyV2Axioms.lean
+          cat >> VerifyV2Axioms.lean <<'AXIOMS'
+          #print axioms MolWarpV2.frontier_lifetime_identity
+          #print axioms MolWarpV2.frontier_sum_le_peak
+          #print axioms MolWarpV2.edge_cutwidth_identity
+          #print axioms MolWarpV2.subset_fooling_card
+          #print axioms MolWarpV2.subset_fooling_strict_growth
+          #print axioms MolWarpV2.labelled_fooling_card
+          #print axioms MolWarpV2.factorial_strict_growth
+          #print axioms MolWarpV2.decode_encode_canonical
+          #print axioms MolWarpV2.decode_encode_alpha
+          #print axioms MolWarpV2.encode_max_depth_le_peak
+          #print axioms MolWarpV2.zero_atom_syntax_invariance
+          #print axioms MolWarpV2.NNRat.ratioSq_scale
+          #print axioms MolWarpV2.F2D_nonneg
+          #print axioms MolWarpV2.F2D_linear_path_zero
+          #print axioms MolWarpV2.psiCollapse_eq_zero_iff
+          #print axioms MolWarpV2.psiCollapse_strict_pos
+          AXIOMS
+          lean VerifyV2Axioms.lean | tee v2_axioms.txt
+          python3 - <<'PY'
+          import re
+          import sys
+
+          text = open("v2_axioms.txt", encoding="utf-8").read()
+          theorems = [
+              "frontier_lifetime_identity",
+              "frontier_sum_le_peak",
+              "edge_cutwidth_identity",
+              "subset_fooling_card",
+              "subset_fooling_strict_growth",
+              "labelled_fooling_card",
+              "factorial_strict_growth",
+              "decode_encode_canonical",
+              "decode_encode_alpha",
+              "encode_max_depth_le_peak",
+              "zero_atom_syntax_invariance",
+              "NNRat.ratioSq_scale",
+              "F2D_nonneg",
+              "F2D_linear_path_zero",
+              "psiCollapse_eq_zero_iff",
+              "psiCollapse_strict_pos",
+          ]
+          for name in theorems:
+              if f"MolWarpV2.{name}" not in text:
+                  sys.exit(f"missing axiom-audit output for {name}")
+          if "sorryAx" in text:
+              sys.exit("found sorryAx in V2 headline theorem axiom audit")
+          if "Classical.choice" in text:
+              sys.exit("found Classical.choice in V2 headline theorem axiom audit")
+          allowed = {"propext", "Quot.sound"}
+          for match in re.finditer(r"depends on axioms: \[([^\]]*)\]", text):
+              axioms = {item.strip() for item in match.group(1).split(",") if item.strip()}
+              unexpected = axioms - allowed
+              if unexpected:
+                  sys.exit(f"unexpected V2 axioms: {sorted(unexpected)}")
+          print("V2 Lean axiom audit OK: 16 theorems, zero sorryAx, zero Classical.choice")
+          PY
