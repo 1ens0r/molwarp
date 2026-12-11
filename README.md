@@ -208,9 +208,9 @@ The entire pre-registered GPU benchmark (`410` Tier 1 runs across ZINC250k + 10k
 ### Option A — Launch Directly in Google Colab (Recommended)
 
 1. **Open the notebook in Colab:**
-   - Direct link (branch `research/rigorous-v3`):
-     `https://colab.research.google.com/github/1ens0r/molwarp/blob/research/rigorous-v3/notebooks/molwarp_oneshot.ipynb`
-   - Or in Google Colab: **File -> Open notebook -> GitHub** -> paste `1ens0r/molwarp` -> select branch **`research/rigorous-v3`** -> open `notebooks/molwarp_oneshot.ipynb`.
+   - Direct link (`main`):
+     `https://colab.research.google.com/github/1ens0r/molwarp/blob/main/notebooks/molwarp_oneshot.ipynb`
+   - Or in Google Colab: **File -> Open notebook -> GitHub** -> paste `1ens0r/molwarp` -> select branch **`main`** -> open `notebooks/molwarp_oneshot.ipynb`.
 2. **Select your GPU runtime:**
    - Go to **Runtime -> Change runtime type -> Hardware accelerator -> GPU**.
    - **Recommended:** **A100 40 GB** (`RUN_MODE = 'full'`, `BUDGET_HOURS = 12.0` — full `410`-run Tier 1 matrix takes `~8.7 h` in one session).
@@ -219,7 +219,7 @@ The entire pre-registered GPU benchmark (`410` Tier 1 runs across ZINC250k + 10k
 3. **Run Cell 1 (Mount Drive & Configure):**
    - Authorize Google Drive when prompted. All checkpoints, JSONL logs, generated SMILES, and `DONE.json` artifacts are written directly to `DRIVE_OUT_DIR` (`/content/drive/MyDrive/molwarp_oneshot_v3/<git_hash>_<manifest_sha>/`).
 4. **Run Cell 2 (Clone, Install & Verify Data):**
-   - Clones `1ens0r/molwarp` at `research/rigorous-v3`, installs `rdkit`, `selfies`, `pyarrow`, `scipy`, `scikit-learn`, `fcd_torch`, downloads/verifies all datasets (`download_datasets.py --verify-only` confirms `leakage=0`), and prepares the 6 zero-leakage MoleculeNet scaffold splits (`prepare_moleculenet.py --tier 1`).
+   - Clones `1ens0r/molwarp` (`main`), installs `rdkit`, `selfies`, `pyarrow`, `scipy`, `scikit-learn`, `fcd_torch`, downloads/verifies all datasets (`download_datasets.py --verify-only` confirms `leakage=0`), and prepares the 6 zero-leakage MoleculeNet scaffold splits (`prepare_moleculenet.py --tier 1`).
 5. **Run Cell 3 — Mandatory Gate 3 Smoke Test (~5 minutes):**
    - Runs 10 steps of **every** arm in `experiments/manifest.json` to measure real peak VRAM, tokens/s, and projected total GPU hours on your exact Colab GPU, writing `GATE3_SMOKE_SUMMARY.json` to Drive.
    - **Hard budget guard:** Exits with code `2` if any arm fails or if projected wall-clock hours exceed `BUDGET_HOURS`. If it halts on budget, switch `RUN_MODE = 'fallback_t4'` in Cell 1 before proceeding.
@@ -234,7 +234,7 @@ The entire pre-registered GPU benchmark (`410` Tier 1 runs across ZINC250k + 10k
 ### Option B — Run Manually from a Colab Terminal or Any CUDA Box
 
 ```bash
-git clone -b research/rigorous-v3 https://github.com/1ens0r/molwarp.git
+git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
 pip install -q rdkit selfies pandas pyarrow scipy scikit-learn fcd_torch
 
@@ -265,7 +265,7 @@ python3 scripts/generate_paper_tables.py --colab-dir /content/drive/MyDrive/molw
 ## Local CPU Setup & Verification
 
 ```bash
-git clone -b research/rigorous-v3 https://github.com/1ens0r/molwarp.git
+git clone https://github.com/1ens0r/molwarp.git
 cd molwarp
 uv sync
 
