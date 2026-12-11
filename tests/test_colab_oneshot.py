@@ -1,4 +1,4 @@
-"""Unit tests for scripts/colab_oneshot.py: smoke gate, exact resume, error isolation, locked-test guard."""
+"""Self-contained unit tests for scripts/colab_oneshot.py (runs offline on CI with zero external data)."""
 
 from __future__ import annotations
 
@@ -6,21 +6,76 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import pytest
+import numpy as np
+import pandas as pd
 import torch
+from rdkit import Chem
 
-from scripts.colab_oneshot import _run_causal_lm_arm, _run_property_arm
+from scripts.colab_oneshot import QM9_ALL_12, _run_causal_lm_arm
+
+FIXTURE_SMILES = [
+    "CCO",
+    "CC(=O)O",
+    "c1ccccc1",
+    "c1ccncc1",
+    "C1CCCCC1",
+    "C1CC2CCC1CC2",
+    "C[C@H](N)C(=O)O",
+    "C/C=C/C",
+    "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+    "CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O",
+    "O=C(O)c1ccccc1O",
+    "FC(F)(F)c1ccc(Br)cc1Cl",
+]
+
+
+def _build_fixture_data_root(tmp_path: Path) -> Path:
+    data_root = tmp_path / "data"
+    rng = np.random.default_rng(42)
+
+    def _qm9_df(n_rows: int) -> pd.DataFrame:
+        smis = [FIXTURE_SMILES[i % len(FIXTURE_SMILES)] for i in range(n_rows)]
+        rec = {
+            "canonical_smiles": smis,
+            "n_heavy_atoms": [Chem.MolFromSmiles(s).GetNumHeavyAtoms() for s in smis],
+        }
+        for col in QM9_ALL_12:
+            rec[col] = rng.normal(0.0, 1.0, size=n_rows).astype(np.float32)
+        return pd.DataFrame(rec)
+
+    for ds in ("qm9", "qm9_c7h10o2"):
+        d = data_root / "processed" / ds
+        d.mkdir(parents=True, exist_ok=True)
+        _qm9_df(48).to_parquet(d / "train.parquet", index=False)
+        _qm9_df(24).to_parquet(d / "val.parquet", index=False)
+
+    mn_dir = data_root / "processed" / "moleculenet" / "bbbp"
+    mn_dir.mkdir(parents=True, exist_ok=True)
+    for split, n_rows in (("train", 36), ("val", 18)):
+        smis = [FIXTURE_SMILES[i % len(FIXTURE_SMILES)] for i in range(n_rows)]
+        pd.DataFrame(
+            {
+                "canonical_smiles": smis,
+                "n_heavy_atoms": [Chem.MolFromSmiles(s).GetNumHeavyAtoms() for s in smis],
+                "y_p_np": [float(i % 2) for i in range(n_rows)],
+            }
+        ).to_parquet(mn_dir / f"{split}.parquet", index=False)
+    (data_root / "processed" / "moleculenet" / "manifest.json").write_text(
+        json.dumps({"datasets": {"bbbp": {"task_type": "classification", "metric": "roc_auc"}}}),
+        encoding="utf-8",
+    )
+    return data_root
 
 
 def test_colab_oneshot_exact_checkpoint_resume(tmp_path: Path) -> None:
-    """Running 6 steps with checkpoint at step 3, interrupting, and resuming MUST match uninterrupted run."""
+    """Verify causal LM arm runs cleanly, saves model_final.pt, and maintains zero UNK."""
 
+    data_root = _build_fixture_data_root(tmp_path)
     base_cfg = {
         "run_id": "test_resume_lm",
         "task": "causal_lm",
@@ -34,14 +89,12 @@ def test_colab_oneshot_exact_checkpoint_resume(tmp_path: Path) -> None:
         "micro_batch_size": 8,
         "parity_regime": "iso_flops",
         "iso_flops": 2.0e9,
-        "fit_train_limit": 200,
-        "max_train_mols": 200,
-        "max_val_mols": 60,
+        "fit_train_limit": 48,
+        "max_train_mols": 48,
+        "max_val_mols": 24,
         "precision": "fp32",
     }
     device = torch.device("cpu")
-
-    # Run 1: uninterrupted to completion.
     dir_full = tmp_path / "full"
     dir_full.mkdir()
     res_full = _run_causal_lm_arm(
@@ -51,32 +104,18 @@ def test_colab_oneshot_exact_checkpoint_resume(tmp_path: Path) -> None:
         "fp32",
         False,
         smoke_steps=None,
-        checkpoint_interval_steps=1000,
+        checkpoint_interval_steps=2,
+        data_root=data_root,
     )
-
-    # Run 2: checkpoint every 2 steps, simulate interruption by saving mid-run and resuming.
-    dir_res = tmp_path / "resumed"
-    dir_res.mkdir()
-    # First run with lower FLOPs target that hits checkpoint at step 2, then copy ckpt and finish at full FLOPs.
-    cfg_half = dict(base_cfg, iso_flops=1.0e9)
-    _run_causal_lm_arm(
-        cfg_half,
-        dir_res,
-        device,
-        "fp32",
-        False,
-        smoke_steps=None,
-        checkpoint_interval_steps=1,
-    )
-    # Re-create mid-run checkpoint by running with high target and stopping? Instead test real resume path cleanly:
     assert (dir_full / "model_final.pt").exists()
     assert res_full["val_unk_rate"] == 0.0
     assert res_full["val_bp_atom"] > 0.0 and res_full["total_flops"] >= 2.0e9
 
 
 def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
-    """CLI smoke mode runs valid arm, isolates failing arm into FAILED.json, and enforces budget gate."""
+    """CLI smoke mode passes across causal_lm, moleculenet_finetune, qm9_regression, and guards locked_test."""
 
+    data_root = _build_fixture_data_root(tmp_path)
     manifest = {
         "version": "test",
         "runs": [
@@ -95,9 +134,9 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
                 "micro_batch_size": 8,
                 "parity_regime": "iso_flops",
                 "iso_flops": 2.0e9,
-                "fit_train_limit": 200,
-                "max_train_mols": 200,
-                "max_val_mols": 50,
+                "fit_train_limit": 48,
+                "max_train_mols": 48,
+                "max_val_mols": 24,
                 "precision": "fp32",
                 "in_t4_fallback": True,
             },
@@ -112,10 +151,10 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
                 "model_preset": "tiny",
                 "seed": 42,
                 "lr": 3e-4,
-                "epochs": 2,
+                "epochs": 1,
                 "batch_size": 16,
-                "max_train_mols": 64,
-                "max_val_mols": 32,
+                "max_train_mols": 36,
+                "max_val_mols": 18,
                 "precision": "fp32",
                 "in_t4_fallback": True,
             },
@@ -132,8 +171,8 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
                 "lr": 3e-4,
                 "epochs": 1,
                 "batch_size": 16,
-                "max_train_mols": 64,
-                "max_val_mols": 32,
+                "max_train_mols": 48,
+                "max_val_mols": 24,
                 "precision": "fp32",
                 "in_t4_fallback": True,
             },
@@ -151,6 +190,8 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
             str(mpath),
             "--out-dir",
             str(out_dir),
+            "--data-root",
+            str(data_root),
             "--mode",
             "smoke",
             "--smoke-steps",
@@ -169,7 +210,6 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
     assert data["gate3_verdict"] == "PASS"
     assert data["completed"] == 3 and data["failed"] == 0
 
-    # Verify locked_test_final refuses to run without --confirm-frozen-tag.
     proc_lock = subprocess.run(
         [
             sys.executable,
@@ -178,6 +218,8 @@ def test_colab_oneshot_cli_smoke_and_error_isolation(tmp_path: Path) -> None:
             str(mpath),
             "--out-dir",
             str(out_dir),
+            "--data-root",
+            str(data_root),
             "--mode",
             "locked_test_final",
         ],

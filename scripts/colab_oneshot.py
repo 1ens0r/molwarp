@@ -131,13 +131,19 @@ def _autocast_ctx(device: torch.device, amp_mode: str, amp_enabled: bool):
     return torch.amp.autocast(device_type="cuda", dtype=dtype, enabled=True)
 
 
-def _load_dataset_split(dataset: str, split: str, max_rows: Optional[int] = None) -> pd.DataFrame:
+def _load_dataset_split(
+    dataset: str,
+    split: str,
+    max_rows: Optional[int] = None,
+    data_root: Optional[Path] = None,
+) -> pd.DataFrame:
     """Load hash-verified processed parquet (strictly forbids locked_test unless explicit)."""
 
+    root = data_root if data_root is not None else (REPO_ROOT / "data")
     if split == "locked_test":
         if dataset.startswith("moleculenet:"):
             ds_name = dataset.split(":", 1)[1]
-            path = REPO_ROOT / "data" / "processed" / "moleculenet" / ds_name / "test_locked.parquet"
+            path = root / "processed" / "moleculenet" / ds_name / "test_locked.parquet"
         else:
             locked_map = {
                 "zinc250k": "zinc250k_test_locked.parquet",
@@ -146,14 +152,14 @@ def _load_dataset_split(dataset: str, split: str, max_rows: Optional[int] = None
                 "qm9_standard": "qm9_standard_test_locked.parquet",
                 "qm9_c7h10o2": "qm9_c7h10o2_test_locked.parquet",
             }
-            path = REPO_ROOT / "data" / "locked_test" / locked_map[dataset]
+            path = root / "locked_test" / locked_map[dataset]
     elif dataset.startswith("moleculenet:"):
         ds_name = dataset.split(":", 1)[1]
-        path = REPO_ROOT / "data" / "processed" / "moleculenet" / ds_name / f"{split}.parquet"
+        path = root / "processed" / "moleculenet" / ds_name / f"{split}.parquet"
     elif dataset == "qm9_standard":
-        path = REPO_ROOT / "data" / "processed" / "qm9" / f"{split}_standard.parquet"
+        path = root / "processed" / "qm9" / f"{split}_standard.parquet"
     else:
-        path = REPO_ROOT / "data" / "processed" / dataset / f"{split}.parquet"
+        path = root / "processed" / dataset / f"{split}.parquet"
 
     df = pd.read_parquet(path)
     if max_rows is not None and max_rows < len(df):
@@ -229,6 +235,7 @@ def _run_causal_lm_arm(
     smoke_steps: Optional[int] = None,
     checkpoint_interval_steps: int = 250,
     eval_split: str = "val",
+    data_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Execute one causal LM arm with exact checkpoint/resume and stop-on-NaN/OOM."""
 
@@ -251,8 +258,8 @@ def _run_causal_lm_arm(
     max_train = run_cfg.get("max_train_mols")
     max_val = run_cfg.get("max_val_mols")
 
-    df_tr = _load_dataset_split(dataset, "train", max_rows=max_train)
-    df_ev = _load_dataset_split(dataset, eval_split, max_rows=max_val)
+    df_tr = _load_dataset_split(dataset, "train", max_rows=max_train, data_root=data_root)
+    df_ev = _load_dataset_split(dataset, eval_split, max_rows=max_val, data_root=data_root)
     tr_smi = df_tr["canonical_smiles"].astype(str).tolist()
     tr_atoms = [int(x) for x in df_tr["n_heavy_atoms"].tolist()]
     ev_smi = df_ev["canonical_smiles"].astype(str).tolist()
@@ -598,6 +605,7 @@ def _run_property_arm(
     *,
     smoke_steps: Optional[int] = None,
     eval_split: str = "val",
+    data_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Execute QM9 12-target regression OR MoleculeNet scaffold-split fine-tuning."""
 
@@ -613,8 +621,9 @@ def _run_property_arm(
     batch_size = int(run_cfg.get("batch_size", 32))
     pretrained_run_id = run_cfg.get("pretrained_run_id")
 
-    df_tr = _load_dataset_split(dataset, "train", max_rows=run_cfg.get("max_train_mols"))
-    df_ev = _load_dataset_split(dataset, eval_split, max_rows=run_cfg.get("max_val_mols"))
+    root = data_root if data_root is not None else (REPO_ROOT / "data")
+    df_tr = _load_dataset_split(dataset, "train", max_rows=run_cfg.get("max_train_mols"), data_root=root)
+    df_ev = _load_dataset_split(dataset, eval_split, max_rows=run_cfg.get("max_val_mols"), data_root=root)
     tr_smi = df_tr["canonical_smiles"].astype(str).tolist()
     ev_smi = df_ev["canonical_smiles"].astype(str).tolist()
 
@@ -623,7 +632,7 @@ def _run_property_arm(
         task_type = "regression"
     else:
         target_cols = [c for c in df_tr.columns if c.startswith("y_")]
-        mn_manifest = json.loads((REPO_ROOT / "data" / "processed" / "moleculenet" / "manifest.json").read_text())
+        mn_manifest = json.loads((root / "processed" / "moleculenet" / "manifest.json").read_text())
         ds_key = dataset.split(":", 1)[1]
         task_type = mn_manifest["datasets"][ds_key]["task_type"]
 
@@ -638,7 +647,7 @@ def _run_property_arm(
     if pretrained_ckpt is not None:
         id_map = pretrained_ckpt["id_map"]
         # Re-instantiate tokenizer using the same ZINC250k train corpus if needed, or dataset train.
-        zinc_df = _load_dataset_split("zinc250k", "train", max_rows=50000)
+        zinc_df = _load_dataset_split("zinc250k", "train", max_rows=50000, data_root=root)
         tok = build_stage2_tokenizer(family, zinc_df["canonical_smiles"].astype(str).tolist(), vocab_limit=vocab_limit, seed=seed)
     else:
         tok = build_stage2_tokenizer(family, fit_corpus[:50000], vocab_limit=vocab_limit, seed=seed)
@@ -816,10 +825,12 @@ def main() -> None:
     parser.add_argument("--budget-hours", type=float, default=12.0, help="Hard Colab GPU hour budget for smoke-test gate")
     parser.add_argument("--smoke-steps", type=int, default=10)
     parser.add_argument("--checkpoint-interval", type=int, default=250)
+    parser.add_argument("--data-root", type=str, default=None, help="Optional override for data/ directory")
     parser.add_argument("--confirm-frozen-tag", action="store_true", help="Required for single-shot locked_test_final")
     args = parser.parse_args()
 
-    manifest_path = REPO_ROOT / args.manifest
+    data_root = Path(args.data_root) if args.data_root else (REPO_ROOT / "data")
+    manifest_path = Path(args.manifest) if Path(args.manifest).is_absolute() else (REPO_ROOT / args.manifest)
     manifest_sha = _sha256_file(manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     git_hash = _git_hash()
@@ -879,6 +890,7 @@ def main() -> None:
                     smoke_steps=s_steps,
                     checkpoint_interval_steps=args.checkpoint_interval,
                     eval_split=eval_split,
+                    data_root=data_root,
                 )
             else:
                 res = _run_property_arm(
@@ -890,6 +902,7 @@ def main() -> None:
                     amp_enabled,
                     smoke_steps=s_steps,
                     eval_split=eval_split,
+                    data_root=data_root,
                 )
             res["git_hash"] = git_hash
             res["manifest_sha256"] = manifest_sha
