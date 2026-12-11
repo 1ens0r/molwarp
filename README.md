@@ -19,30 +19,41 @@ Let $`G = (V, E)`$ be the **heavy-atom molecular graph** (implicit/explicit hydr
 **(1) Excess Non-Adjacent Token Stretch**
 
 ```math
-\delta_T(u, v) = \max\!\big(0,\ \lvert p(u) - p(v) \rvert - 1\big) \tag{1}
+\delta_T(u, v) = \max\left(0,\ \lvert p(u) - p(v) \rvert - 1\right)
 ```
 
 **(2) Rational Padé Stretch Potentials**
 
 ```math
-\psi_\rho^{(1)}(\delta) = \frac{\delta}{\delta + \rho}, \qquad \psi_\rho^{(2)}(\delta) = \frac{\delta^2}{\delta^2 + \rho^2} \tag{2}
+\psi_\rho^{(1)}(\delta) = \frac{\delta}{\delta + \rho}, \qquad \psi_\rho^{(2)}(\delta) = \frac{\delta^2}{\delta^2 + \rho^2}
 ```
 
 **(3) 2D Covalent Channel**
 
+*(3a) Bond weight*
+
 ```math
-c_e = \big(1 + \beta\,\mathbf{1}[e \in E_{\text{ring}}]\big)\cdot\max\!\big(\operatorname{bo}(e),\, 1\big) \tag{3a}
+c_e = \left(1 + \beta\,\mathbf{1}[e \in E_{\text{ring}}]\right)\cdot\max\left(\mathrm{bo}(e),\, 1\right)
+```
+
+*(3b) Per-bond stretch potential*
+
+```math
+\phi_e(\delta_e) =
+\begin{cases}
+\psi_\rho^{(1)}(\delta_e) & e \in E_{\text{ring}} \\
+\psi_\rho^{(2)}(\delta_e) + \lambda\,\psi_\rho^{(1)}(\delta_e) & e \notin E_{\text{ring}}
+\end{cases}
+```
+
+*(3c) Numerator and denominator*
+
+```math
+\mathcal{N}_{\text{2D}} = \sum_{e=(u,v) \in E} c_e\,\phi_e\left(\delta_T(u, v)\right)
 ```
 
 ```math
-\phi_e(\delta_e) = \begin{cases}
-\psi_\rho^{(1)}(\delta_e) & \text{if } e \in E_{\text{ring}} \\[6pt]
-\psi_\rho^{(2)}(\delta_e) + \lambda\,\psi_\rho^{(1)}(\delta_e) & \text{if } e \notin E_{\text{ring}}
-\end{cases} \tag{3b}
-```
-
-```math
-\mathcal{N}_{\text{2D}} = \sum_{e=(u,v) \in E} c_e\,\phi_e\!\big(\delta_T(u, v)\big), \qquad \mathcal{D}_{\text{2D}} = \sum_{e \in E} c_e \tag{3c}
+\mathcal{D}_{\text{2D}} = \sum_{e \in E} c_e
 ```
 
 **(4) Boltzmann-Averaged 3D Interatomic Distances ($`T = 298.15\text{ K}`$)**
@@ -50,44 +61,67 @@ c_e = \big(1 + \beta\,\mathbf{1}[e \in E_{\text{ring}}]\big)\cdot\max\!\big(\ope
 Over conformer ensemble $`\{C_m\}_{m=1}^{M}`$ with force-field energies $`\{E_m\}_{m=1}^{M}`$ ($`\text{kcal/mol}`$) and $`E_{\min} = \min_{1 \le j \le M} E_j`$:
 
 ```math
-w_m = \frac{\exp\!\big(-(E_m - E_{\min})/(k_B T)\big)}{\sum_{j=1}^{M} \exp\!\big(-(E_j - E_{\min})/(k_B T)\big)}, \qquad \bar{r}_{uv} = \sum_{m=1}^{M} w_m\,\big\lVert \mathbf{x}_u^{(m)} - \mathbf{x}_v^{(m)} \big\rVert_2 \tag{4}
+w_m = \frac{\exp\left(-(E_m - E_{\min})/(k_B T)\right)}{\sum_{j=1}^{M} \exp\left(-(E_j - E_{\min})/(k_B T)\right)}
+```
+
+```math
+\bar{r}_{uv} = \sum_{m=1}^{M} w_m\,\left\lVert \mathbf{x}_u^{(m)} - \mathbf{x}_v^{(m)} \right\rVert_2
 ```
 
 **(5) 3D Conformational Folding Channel**
 
-Over all connected non-bonded heavy-atom pairs $`P_{\ge 2} = \big\{(u, v) : u < v,\ d_G(u, v) \ge 2,\ \bar{r}_{uv} > 10^{-6}\text{ Å},\ \bar{r}_{uv}\text{ finite}\big\}`$:
+Over all connected non-bonded heavy-atom pairs $`P_{\ge 2} = \{(u, v) : u < v,\ d_G(u, v) \ge 2,\ \bar{r}_{uv} > 10^{-6}\text{ Å},\ \bar{r}_{uv}\text{ finite}\}`$:
+
+*(5a) Pair weight*
 
 ```math
-w_{uv}^{\text{3D}} = \lambda \left(\frac{d_G(u, v)}{\bar{r}_{uv}}\right)^{4} \tag{5a}
+w_{uv}^{\text{3D}} = \lambda \left(\frac{d_G(u, v)}{\bar{r}_{uv}}\right)^{4}
+```
+
+*(5b) Numerator and denominator*
+
+```math
+\mathcal{N}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}}\,\psi_\rho^{(2)}\left(\delta_T(u, v)\right)
 ```
 
 ```math
-\mathcal{N}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}}\,\psi_\rho^{(2)}\!\big(\delta_T(u, v)\big), \qquad \mathcal{D}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}} \tag{5b}
+\mathcal{D}_{\text{3D}} = \sum_{(u,v) \in P_{\ge 2}} w_{uv}^{\text{3D}}
 ```
 
 **(6) Unified Padé Partition Functional (Final $`\mathcal{W}^*`$)**
 
-```math
-\mathcal{N} = \mathcal{N}_{\text{2D}} + \mathcal{N}_{\text{3D}}, \qquad \mathcal{D} = \mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}} \tag{6a}
-```
+*(6a) Combined sums*
 
 ```math
-\mathcal{W}^*(G, C_{\text{3D}}, p) = \begin{cases}
-\dfrac{\mathcal{N}}{\mathcal{N} + \mathcal{D}} & \text{if } n \ge 2,\ L \ge 2,\ \mathcal{D} > 0,\ \mathcal{N} \ge 0\text{ finite} \\[8pt]
+\mathcal{N} = \mathcal{N}_{\text{2D}} + \mathcal{N}_{\text{3D}}, \qquad \mathcal{D} = \mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}}
+```
+
+*(6b) Final score*
+
+```math
+\mathcal{W}^*(G, C_{\text{3D}}, p) =
+\begin{cases}
+\dfrac{\mathcal{N}}{\mathcal{N} + \mathcal{D}} & n \ge 2,\ L \ge 2,\ \mathcal{D} > 0,\ \mathcal{N} \ge 0 \text{ finite} \\[8pt]
 0 & \text{otherwise}
-\end{cases} \tag{6b}
+\end{cases}
 ```
 
 **(7) Normalized Energy Decomposition & Reported Sub-Scores**
 
 For $`\mathcal{D}_{\text{2D}} > 0`$ and $`\mathcal{D}_{\text{3D}} > 0`$, define $`\bar{\mathcal{E}} = \mathcal{N}/\mathcal{D}`$, $`\bar{\mathcal{E}}_{\text{2D}} = \mathcal{N}_{\text{2D}}/\mathcal{D}_{\text{2D}}`$, $`\bar{\mathcal{E}}_{\text{3D}} = \mathcal{N}_{\text{3D}}/\mathcal{D}_{\text{3D}}`$, and $`\alpha_{\text{3D}} = \mathcal{D}_{\text{3D}}/(\mathcal{D}_{\text{2D}} + \mathcal{D}_{\text{3D}})`$:
 
-```math
-\bar{\mathcal{E}} = (1 - \alpha_{\text{3D}})\,\bar{\mathcal{E}}_{\text{2D}} + \alpha_{\text{3D}}\,\bar{\mathcal{E}}_{\text{3D}}, \qquad \mathcal{W}^* = \frac{\bar{\mathcal{E}}}{1 + \bar{\mathcal{E}}} \tag{7a}
-```
+*(7a) Convex decomposition*
 
 ```math
-\mathcal{W}^*_{\text{2D}} = \frac{\bar{\mathcal{E}}_{\text{2D}}}{1 + \bar{\mathcal{E}}_{\text{2D}}} \in \left[0,\ \tfrac{6}{7}\right), \qquad \mathcal{W}^*_{\text{3D}} = \frac{\bar{\mathcal{E}}_{\text{3D}}}{1 + \bar{\mathcal{E}}_{\text{3D}}} \in \left[0,\ \tfrac{1}{2}\right), \qquad \mathcal{W}^* \in \left[0,\ \tfrac{6}{7}\right) \tag{7b}
+\bar{\mathcal{E}} = (1 - \alpha_{\text{3D}})\,\bar{\mathcal{E}}_{\text{2D}} + \alpha_{\text{3D}}\,\bar{\mathcal{E}}_{\text{3D}}, \qquad \mathcal{W}^* = \frac{\bar{\mathcal{E}}}{1 + \bar{\mathcal{E}}}
+```
+
+*(7b) Sub-scores and ranges*
+
+```math
+\mathcal{W}^*_{\text{2D}} = \frac{\bar{\mathcal{E}}_{\text{2D}}}{1 + \bar{\mathcal{E}}_{\text{2D}}} \in \left[0,\ \tfrac{6}{7}\right), \qquad
+\mathcal{W}^*_{\text{3D}} = \frac{\bar{\mathcal{E}}_{\text{3D}}}{1 + \bar{\mathcal{E}}_{\text{3D}}} \in \left[0,\ \tfrac{1}{2}\right), \qquad
+\mathcal{W}^* \in \left[0,\ \tfrac{6}{7}\right)
 ```
 
 ### Complete Parameter, Variable & Constant Reference
@@ -101,7 +135,7 @@ For $`\mathcal{D}_{\text{2D}} > 0`$ and $`\mathcal{D}_{\text{3D}} > 0`$, define 
 | $`\rho`$ | `MOLWARP_W_RHO = 1.1` | Characteristic Padé stretch half-saturation horizon | Tokens | $`\rho > 0`$ (guarded: $`\rho \le 0`$ or non-finite $`\Rightarrow \mathcal{W}^* = 0`$) | Frozen Stage 3 autoresearch hyperparameter (`measure.py:50`) | Controls saturation scale of both $`\psi_\rho^{(1)}`$ (at $`\delta = \rho`$, $`\psi = 0.5`$) and $`\psi_\rho^{(2)}`$ |
 | $`\psi_\rho^{(1)}, \psi_\rho^{(2)}`$ | `linear`, `quadratic` | Linear ($`p = 1`$) and quadratic ($`p = 2`$) rational Padé stretch kernels | Dimensionless | $`[0, 1)`$ for all $`\delta \ge 0,\ \rho > 0`$ | $`\delta / (\delta + \rho)`$ and $`\delta^2 / (\delta^2 + \rho^2)`$ | Smooth, strictly increasing, bounded saturating distortion penalties without transcendental functions |
 | $`\beta`$ | `MOLWARP_W_BETA = 4.0` | Topological ring-bond importance premium | Dimensionless | $`\beta \ge 0`$ (frozen at $`4.0`$) | Frozen Stage 3 hyperparameter (`measure.py:49`) | Every bond with `bond.IsInRing() == True` receives a $`1 + \beta = 5\times`$ weight multiplier (not restricted to closure edges) |
-| $`\operatorname{bo}(e)`$ | `bond.GetBondTypeAsDouble()` | Covalent bond order entering $`c_e = (1 + \beta\mathbf{1}_{\text{ring}})\max(\operatorname{bo}(e), 1)`$ | Dimensionless | Typically $`\{1.0, 1.5, 2.0, 3.0\}`$; floored at $`1.0`$ | RDKit `GetBondTypeAsDouble()` (aromatic bonds return $`1.5`$) | Floor $`\max(\operatorname{bo}(e), 1)`$ guarantees $`c_e \ge 1 > 0`$ even for dative/zero-order bonds |
+| $`\mathrm{bo}(e)`$ | `bond.GetBondTypeAsDouble()` | Covalent bond order entering $`c_e = (1 + \beta\mathbf{1}_{\text{ring}})\max(\mathrm{bo}(e), 1)`$ | Dimensionless | Typically $`\{1.0, 1.5, 2.0, 3.0\}`$; floored at $`1.0`$ | RDKit `GetBondTypeAsDouble()` (aromatic bonds return $`1.5`$) | Floor $`\max(\mathrm{bo}(e), 1)`$ guarantees $`c_e \ge 1 > 0`$ even for dative/zero-order bonds |
 | $`c_e`$ | `edge_weight` | Per-bond topological weight in $`\mathcal{N}_{\text{2D}}, \mathcal{D}_{\text{2D}}`$ | Dimensionless | $`c_e \ge 1`$ ($`c_e \in [1, 15]`$ for standard organic bonds) | Eq. (3a) from `ring` and `order` | Strictly positive for every heavy-atom covalent edge |
 | $`\lambda`$ | `MOLWARP_W_LAM = 5.0` | Unified coupling constant: dual-scale non-ring linear weight ($`\eta = \lambda`$) AND 3D channel weight | Dimensionless in $`\phi_e`$; implicitly $`\text{Å}^4`$ in $`w_{uv}^{\text{3D}}`$ | $`\lambda \ge 0`$ (frozen at $`5.0`$) | Frozen Stage 3 hyperparameter (`measure.py:51`; ties $`\eta = \lambda`$) | **Scale assumption:** because $`(d_G/\bar{r}_{uv})^4`$ has units $`\text{Å}^{-4}`$, $`\lambda = 5.0`$ assumes $`\bar{r}_{uv}`$ is measured in Ångströms |
 | $`\phi_e(\delta_e)`$ | `phi` | Per-bond stretch potential distinguishing ring vs. non-ring covalent bonds | Dimensionless | Ring: $`[0, 1)`$; non-ring: $`[0, 1 + \lambda) = [0, 6)`$ | Eq. (3b): $`\psi_\rho^{(1)}`$ for ring bonds, $`\psi_\rho^{(2)} + \lambda\psi_\rho^{(1)}`$ for non-ring bonds | Ring bonds saturate linearly while stretched acyclic/linker bonds receive combined linear + quadratic penalty |
@@ -138,7 +172,7 @@ For $`\mathcal{D}_{\text{2D}} > 0`$ and $`\mathcal{D}_{\text{3D}} > 0`$, define 
   4. `molwarpW_relabel_invariant`: exact definitional invariance under vertex relabeling $`\sigma : V \to W`$ with $`p' \circ \sigma = p`$
   5. `molwarpW_mono_stretch`, `molwarpW_strict_mono_edge_stretch`, `molwarpW_strict_mono_contact_stretch`: weak monotonicity under span expansion, and strict increase when any positively weighted covalent bond or positively weighted 3D contact strictly stretches
   6. `freeEnergy_convex_decomp` / `molwarpW_eq_pade_freeEnergy`: exact convex decomposition of $`\bar{\mathcal{E}}`$ and identity $`\mathcal{W}^* = \bar{\mathcal{E}}/(1+\bar{\mathcal{E}})`$
-- **Formalization Boundary (What Lean Does *Not* Verify):** `formal/MolWarpMetric.lean` verifies the exact `NNRat` Padé/stretch algebra over `Nat`-valued token indices $`p : V \to \mathbb{N}`$ and abstract `NNRat` weights (`CovEdge.weight > 0`, `Contact3D.weight >= 0`). It does **not** formalize floating-point rounding (`float32`/`float64`), RDKit conformer/Boltzmann generation, the specific $`c_e = (1 + \beta\mathbf{1}_{\text{ring}})\max(\operatorname{bo}, 1)`$ or $`w_{uv}^{\text{3D}} = \lambda (d_G/\bar{r}_{uv})^4`$ weight constructions, or tokenizer bijection/anti-degeneracy rules.
+- **Formalization Boundary (What Lean Does *Not* Verify):** `formal/MolWarpMetric.lean` verifies the exact `NNRat` Padé/stretch algebra over `Nat`-valued token indices $`p : V \to \mathbb{N}`$ and abstract `NNRat` weights (`CovEdge.weight > 0`, `Contact3D.weight >= 0`). It does **not** formalize floating-point rounding (`float32`/`float64`), RDKit conformer/Boltzmann generation, the specific $`c_e = (1 + \beta\mathbf{1}_{\text{ring}})\max(\mathrm{bo}, 1)`$ or $`w_{uv}^{\text{3D}} = \lambda (d_G/\bar{r}_{uv})^4`$ weight constructions, or tokenizer bijection/anti-degeneracy rules.
 
 ### Limitations & Open Verification Notes
 
